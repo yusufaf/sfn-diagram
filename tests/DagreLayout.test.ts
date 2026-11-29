@@ -573,6 +573,16 @@ describe('Containers that start or end a branch', () => {
         nodes: StateNode[];
     }
 
+    interface LaidOutDescendantIdsParams {
+        containerId: string;
+        nodes: StateNode[];
+    }
+
+    interface SpanAlongParams {
+        layout: FlowLayout;
+        result: LayoutResult;
+    }
+
     interface FlowSpan {
         centre: number;
         end: number;
@@ -657,7 +667,7 @@ describe('Containers that start or end a branch', () => {
     };
 
     /** Ids under `containerId` that dagre laid out: markers and states, not open containers. */
-    const laidOutDescendantIds = ({ containerId, nodes }: DescendantIdsParams): string[] => {
+    const laidOutDescendantIds = ({ containerId, nodes }: LaidOutDescendantIdsParams): string[] => {
         const nodesById = new Map(nodes.map((node) => [node.id, node]));
         return descendantIds({ containerId, nodes }).filter((id) => {
             const node = nodesById.get(id);
@@ -665,8 +675,9 @@ describe('Containers that start or end a branch', () => {
         });
     };
 
-    const spanAlong = (layout: FlowLayout) => {
-        return (result: LayoutResult, id: string): FlowSpan => {
+    /** Look up a laid-out node's span along the flow axis of `layout`. */
+    const spanAlong = ({ layout, result }: SpanAlongParams) => {
+        return (id: string): FlowSpan => {
             const node = result.nodes.find((candidate) => candidate.id === id);
             if (!node) throw new Error(`No laid-out node '${id}'`);
             const centre = (layout === 'TB' ? node.y : node.x) ?? NaN;
@@ -676,19 +687,18 @@ describe('Containers that start or end a branch', () => {
     };
 
     describe.each(['TB', 'LR'] as const)('%s', (layout) => {
-        const span = spanAlong(layout);
-
         it.each(Object.entries(branchShapes))('stacks a Parallel chain whose branches have %s', (_name, branchOf) => {
             const { parsed, result } = layoutOf({ definition: buildForkChain({ branchOf, length: 3 }), layout });
+            const span = spanAlong({ layout, result });
 
             for (const index of [1, 2]) {
-                expect(span(result, `Fork${index}`).centre).toBeGreaterThan(span(result, `Fork${index - 1}`).end);
+                expect(span(`Fork${index}`).centre).toBeGreaterThan(span(`Fork${index - 1}`).end);
             }
-            const doneStart = span(result, 'Done').start;
+            const doneStart = span('Done').start;
             const insideLastFork = laidOutDescendantIds({ containerId: 'Fork2', nodes: parsed });
             expect(insideLastFork.length).toBeGreaterThan(0);
             for (const id of insideLastFork) {
-                expect(doneStart, id).toBeGreaterThan(span(result, id).end);
+                expect(doneStart, id).toBeGreaterThan(span(id).end);
             }
         });
     });
@@ -717,24 +727,24 @@ describe('Containers that start or end a branch', () => {
                 Done: { Type: 'Succeed' },
             },
         };
-        const span = spanAlong('TB');
         const { parsed, result } = layoutOf({ definition, layout: 'TB' });
+        const span = spanAlong({ layout: 'TB', result });
 
-        expect(span(result, 'LoopTask').start).toBeGreaterThan(span(result, 'Start').end);
-        const doneStart = span(result, 'Done').start;
+        expect(span('LoopTask').start).toBeGreaterThan(span('Start').end);
+        const doneStart = span('Done').start;
         for (const id of laidOutDescendantIds({ containerId: 'Outer', nodes: parsed })) {
-            expect(doneStart, id).toBeGreaterThan(span(result, id).end);
+            expect(doneStart, id).toBeGreaterThan(span(id).end);
         }
     });
 
     it('ranks Complete below the Map that ends a branch of nested-map', () => {
-        const span = spanAlong('TB');
         const { result } = layoutOf({ definition: loadFixture('nested-map'), layout: 'TB' });
+        const span = spanAlong({ layout: 'TB', result });
 
-        expect(span(result, branchEndMarkerId('FanOut', 0)).centre).toBeGreaterThan(
-            span(result, iteratorEndMarkerId('ProcessBatch')).centre,
+        expect(span(branchEndMarkerId('FanOut', 0)).centre).toBeGreaterThan(
+            span(iteratorEndMarkerId('ProcessBatch')).centre,
         );
-        expect(span(result, 'Complete').start).toBeGreaterThanOrEqual(span(result, 'FanOut').end);
+        expect(span('Complete').start).toBeGreaterThanOrEqual(span('FanOut').end);
     });
 });
 
