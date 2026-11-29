@@ -107,6 +107,35 @@ function insetFromSide(params: InsetFromSideParams): { x: number; y: number } {
         : { x: point.x, y: point.y - amount };
 }
 
+/** Parameters for {@link resolveEntryStates}. */
+interface ResolveEntryStatesParams {
+    /** The open container an edge enters. */
+    containerId: string;
+    /** Ids of every open container. None of them is a dagre node. */
+    containerIds: Set<string>;
+    /** Each open container's entry children: the targets of its visual-only child edges. */
+    entryChildrenByContainer: Map<string, string[]>;
+}
+
+/**
+ * The states an edge into `containerId` should be ranked onto, in entry order. An entry
+ * child that is itself an open container is replaced by that container's own entry states,
+ * all the way down: no open container is a dagre node, so ranking onto one would make dagre
+ * create a dimensionless phantom node instead.
+ */
+function resolveEntryStates(params: ResolveEntryStatesParams): string[] {
+    const { containerIds, entryChildrenByContainer } = params;
+    const visited = new Set<string>();
+    const resolve = (containerId: string): string[] => {
+        if (visited.has(containerId)) return [];
+        visited.add(containerId);
+        return (entryChildrenByContainer.get(containerId) ?? []).flatMap((child) =>
+            containerIds.has(child) ? resolve(child) : [child],
+        );
+    };
+    return resolve(params.containerId);
+}
+
 /** An edge queued for dagre ranking, with the attributes and name it is stored under. */
 interface RankedEdge {
     edge: GraphEdge;
@@ -232,9 +261,9 @@ export class DagreLayout {
 
         // Container nodes are laid out as post-hoc bounding boxes rather than dagre
         // nodes, so any edge referencing a container is routed manually below. For
-        // ranking, an edge *into* a container is redirected onto the container's entry
-        // child states (the targets of the container's visual-only child edges) so that
-        // predecessors are ranked above the container's contents.
+        // ranking, an edge *into* a container is redirected onto its entry states, and an
+        // edge from a container to the end marker of the branch it closes is redirected
+        // from the container's own end markers, so the contents rank between neighbours.
         const containerIds = new Set(
             nodes
                 .filter((node) => isOpenContainer(node))
@@ -256,6 +285,16 @@ export class DagreLayout {
                 entryChildrenByContainer.set(edge.from, entries);
             }
         }
+        const nodesById = new Map(nodes.map((node) => [node.id, node]));
+        const isMarkerId = (id: string): boolean => {
+            const node = nodesById.get(id);
+            return node !== undefined && isMarkerNode(node);
+        };
+        const exitMarkersByContainer = new Map<string, string[]>(
+            nodes
+                .filter((node) => isOpenContainer(node))
+                .map((node) => [node.id, (node.children ?? []).filter(isMarkerId)]),
+        );
 
         // Add only non-container nodes with dimensions
         // Container nodes will get bounding boxes calculated post-layout
@@ -294,12 +333,30 @@ export class DagreLayout {
                 const toIsContainer = containerIds.has(edge.to);
                 const fromIsContainer = containerIds.has(edge.from);
 
+                if (fromIsContainer && !toIsContainer && isMarkerId(edge.to)) {
+                    // The container ends its enclosing branch: rank that branch's end marker
+                    // below the container's own end markers. If one of those ends a container
+                    // in turn, its edge is redirected here too, so nesting resolves per edge.
+                    for (const marker of exitMarkersByContainer.get(edge.from) ?? []) {
+                        rankedEdges.push({
+                            edge,
+                            from: marker,
+                            label: { label: edge.label, type: edge.type },
+                            name: `${edge.id}#exit#${marker}`,
+                            to: edge.to,
+                        });
+                    }
+                    return;
+                }
                 if (toIsContainer && !fromIsContainer) {
                     // Rank the source above the container's entry states. Adding the literal
                     // source->container edge would make dagre create a dimensionless phantom
-                    // node and emit NaN routing points, so redirect onto the entry children.
-                    for (const child of entryChildrenByContainer.get(edge.to) ??
-                        []) {
+                    // node and emit NaN routing points, so redirect onto the entry states.
+                    for (const child of resolveEntryStates({
+                        containerId: edge.to,
+                        containerIds,
+                        entryChildrenByContainer,
+                    })) {
                         rankedEdges.push({
                             edge,
                             from: edge.from,
