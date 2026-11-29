@@ -136,8 +136,77 @@ function resolveEntryStates(params: ResolveEntryStatesParams): string[] {
     return resolve(params.containerId);
 }
 
+/** Parameters for {@link planEntryHubs}. */
+interface PlanEntryHubsParams {
+    /** Ids of every open container. None of them is a dagre node. */
+    containerIds: Set<string>;
+    /** Every graph edge, before ranking filters them. */
+    edges: GraphEdge[];
+    /** Each open container's entry children: the targets of its visual-only child edges. */
+    entryChildrenByContainer: Map<string, string[]>;
+    /** Ids of every graph node. A hub id never reuses one. */
+    nodeIds: Set<string>;
+}
+
+/** The hub node an open container's incoming edges are ranked through. */
+interface EntryHub {
+    /** The states the hub ranks above, from {@link resolveEntryStates}. */
+    entryStates: string[];
+    /** The hub's dagre node id. */
+    hubId: string;
+}
+
+/**
+ * Pick the open containers whose incoming edges should be ranked through one hub node.
+ *
+ * Each edge into a container is redirected onto all of its entry states, so two or more
+ * sources and two or more entry states make a complete bipartite set of edges. dagre splits
+ * every edge with a dummy node half a rank down (`makeSpaceForEdgeLabels`), and Brandes-Koepf
+ * then aligns a column through a crossing edge's dummy, which sits `edgesep` to the side.
+ * Along a chain of Parallels those offsets add up, so each Parallel grows by `edgesep` for
+ * every Parallel after it (#707). One zero-size hub per container has no crossing edges.
+ *
+ * The hub costs one rank, because dagre needs every edge to span a whole rank: a smaller
+ * `minlen` crashes it. Only this shape gets a hub, so every other graph lays out as before.
+ */
+function planEntryHubs(params: PlanEntryHubsParams): Map<string, EntryHub> {
+    const { containerIds, edges, entryChildrenByContainer, nodeIds } = params;
+    // The same edges that reach the entry redirect in layoutWith's edge loop.
+    const sourcesByContainer = new Map<string, Set<string>>();
+    for (const edge of edges) {
+        if (
+            !edge.visualOnly &&
+            edge.from !== edge.to &&
+            containerIds.has(edge.to) &&
+            !containerIds.has(edge.from)
+        ) {
+            const sources = sourcesByContainer.get(edge.to) ?? new Set<string>();
+            sources.add(edge.from);
+            sourcesByContainer.set(edge.to, sources);
+        }
+    }
+
+    const takenIds = new Set(nodeIds);
+    const hubs = new Map<string, EntryHub>();
+    for (const [containerId, sources] of sourcesByContainer) {
+        if (sources.size < 2) continue;
+        const entryStates = resolveEntryStates({ containerId, containerIds, entryChildrenByContainer });
+        if (entryStates.length < 2) continue;
+        let hubId = `${containerId}#entry-hub`;
+        while (takenIds.has(hubId)) hubId += '#';
+        takenIds.add(hubId);
+        hubs.set(containerId, { entryStates, hubId });
+    }
+    return hubs;
+}
+
 /** An edge queued for dagre ranking, with the attributes and name it is stored under. */
 interface RankedEdge {
+    /**
+     * The graph edge this ranked edge stands for. A hub's edges to the entry states stand
+     * for the first edge that reached the hub. That edge touches a container, so it is
+     * never a lane edge.
+     */
     edge: GraphEdge;
     from: string;
     label: Record<string, unknown>;
@@ -183,6 +252,8 @@ const MAX_CATCH_LANE_PASSES = 4;
 interface SelectLaneEdgesParams {
     containerIds: Set<string>;
     edges: GraphEdge[];
+    /** Entry hubs from {@link planEntryHubs}. Edges are ranked through them, so lane ancestry has to walk through them too. */
+    hubIds: string[];
     layoutNodes: StateNode[];
     nodes: StateNode[];
     rankedEdges: RankedEdge[];
@@ -264,6 +335,8 @@ export class DagreLayout {
         // ranking, an edge *into* a container is redirected onto its entry states, and an
         // edge from a container to the end marker of the branch it closes is redirected
         // from the container's own end markers, so the contents rank between neighbours.
+        // When two or more states lead into a container with two or more entry states,
+        // those edges meet at one hub node first (see planEntryHubs).
         const containerIds = new Set(
             nodes
                 .filter((node) => isOpenContainer(node))
@@ -295,6 +368,13 @@ export class DagreLayout {
                 .filter((node) => isOpenContainer(node))
                 .map((node) => [node.id, (node.children ?? []).filter(isMarkerId)]),
         );
+        const entryHubs = planEntryHubs({
+            containerIds,
+            edges,
+            entryChildrenByContainer,
+            nodeIds: new Set(nodesById.keys()),
+        });
+        const linkedHubIds = new Set<string>();
 
         // Add only non-container nodes with dimensions
         // Container nodes will get bounding boxes calculated post-layout
@@ -349,6 +429,29 @@ export class DagreLayout {
                     return;
                 }
                 if (toIsContainer && !fromIsContainer) {
+                    const hub = entryHubs.get(edge.to);
+                    if (hub) {
+                        rankedEdges.push({
+                            edge,
+                            from: edge.from,
+                            label: { label: edge.label, type: edge.type },
+                            name: `${edge.id}#entry#${hub.hubId}`,
+                            to: hub.hubId,
+                        });
+                        if (!linkedHubIds.has(hub.hubId)) {
+                            linkedHubIds.add(hub.hubId);
+                            for (const child of hub.entryStates) {
+                                rankedEdges.push({
+                                    edge,
+                                    from: hub.hubId,
+                                    label: {},
+                                    name: `${hub.hubId}#entry#${child}`,
+                                    to: child,
+                                });
+                            }
+                        }
+                        return;
+                    }
                     // Rank the source above the container's entry states. Adding the literal
                     // source->container edge would make dagre create a dimensionless phantom
                     // node and emit NaN routing points, so redirect onto the entry states.
@@ -388,11 +491,21 @@ export class DagreLayout {
             !allowCatchLanes || rankSeparation < CATCH_LANE_MIN_RANK_SEPARATION
                 ? new Set<string>()
                 : (params.selectedLaneEdgeIds ??
-                  this.selectLaneEdges({ containerIds, edges, layoutNodes, nodes, rankedEdges }));
+                  this.selectLaneEdges({
+                      containerIds,
+                      edges,
+                      hubIds: [...linkedHubIds],
+                      layoutNodes,
+                      nodes,
+                      rankedEdges,
+                  }));
         const laneEdgeIds = new Set(
             [...selectedLaneEdgeIds].filter((id) => !rejectedLaneEdgeIds.has(id)),
         );
 
+        for (const hubId of linkedHubIds) {
+            graph.setNode(hubId, { height: 0, width: 0 });
+        }
         for (const ranked of rankedEdges) {
             if (!laneEdgeIds.has(ranked.edge.id)) {
                 graph.setEdge(ranked.from, ranked.to, ranked.label, ranked.name);
@@ -548,7 +661,7 @@ export class DagreLayout {
      * containers' boxes.
      */
     private selectLaneEdges(params: SelectLaneEdgesParams): Set<string> {
-        const { containerIds, edges, layoutNodes, nodes, rankedEdges } = params;
+        const { containerIds, edges, hubIds, layoutNodes, nodes, rankedEdges } = params;
         const enclosedIds = new Set<string>();
         for (const node of nodes) {
             if (isOpenContainer(node)) {
@@ -566,7 +679,7 @@ export class DagreLayout {
         );
         return selectLaneCatchEdges({
             candidates,
-            nodeIds: layoutNodes.map((node) => node.id),
+            nodeIds: [...layoutNodes.map((node) => node.id), ...hubIds],
             rankedEdges: rankedEdges.map((ranked) => ({
                 from: ranked.from,
                 id: ranked.edge.id,

@@ -101,26 +101,17 @@ function measureLayoutRatio(params: MeasureLayoutRatioParams): LayoutRatio {
 }
 
 /**
- * Limit for the chain, shared Catch and Choice fan-in layout ratios. Every case spans
- * 8x: linear-shaped layouts measured 7-14x here, quadratic is about 64x, and the Choice
- * fan-in (#434) measures about 70x today. It catches engine-level blowups such as a
- * dummy node per rank for long edges, not a cheap `O(n)` scan per edge, which dagre's
- * own cost hides at these sizes (#704).
+ * Limit for the chain, shared Catch, nested container and Choice fan-in layout ratios.
+ * Every case spans 8x: linear-shaped layouts measured 7-14x here, quadratic is about 64x,
+ * and the Choice fan-in (#434) measures about 70x today. Nested containers measured
+ * about 9x once #707's entry hub removed the crossing dummies between Parallels. It
+ * catches engine-level blowups such as a dummy node per rank for long edges, not a cheap
+ * `O(n)` scan per edge, which dagre's own cost hides at these sizes (#704).
  */
 const LAYOUT_RATIO_LIMIT = 24;
 
 /**
- * Limit for the nested container ratio. dagre lays out chains of Parallel states
- * superlinearly, nested or not (about n^1.3-1.45, and each Parallel widens about 20 px
- * per Parallel that follows it). 5 -> 40 measured 10-16x on a quiet machine and up to
- * 24x under heavy load, and the ratio grows with size (26-38x at 20 -> 160), so the
- * shared limit would flake. 40 stays below quadratic (64x) and far below a long-edge
- * blowup (about 100x).
- */
-const CONTAINER_LAYOUT_RATIO_LIMIT = 40;
-
-/**
- * At 8x the Parallels, the stacked layout is about 7.7x as tall today. Side by side
+ * At 8x the Parallels, the stacked layout is about 7.8x as tall today. Side by side
  * (container ranking broken) it is 1.0x and times a much cheaper, mostly disconnected
  * graph, which would pass the ratio check.
  */
@@ -250,7 +241,7 @@ describe('layout scaling', () => {
         });
         // The Parallels stack, so this times a chain of containers, not a wide row.
         expect(largeHeight).toBeGreaterThan(smallHeight * CONTAINER_MIN_HEIGHT_GROWTH);
-        expect(ratio).toBeLessThan(CONTAINER_LAYOUT_RATIO_LIMIT);
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
     });
 
     test(

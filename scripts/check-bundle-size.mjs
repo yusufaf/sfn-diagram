@@ -47,7 +47,13 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  * growth eats the headroom, the right move is to re-measure and restate the budget in
  * the same commit — not to leave it at 2% and let an unrelated PR take the blame.
  *
- * `bin.js` was last restated at 935,000 / 282,000 when the CLI gained `sfn-diagram mcp`
+ * `bin.js` was last restated at 1,022,000 / 308,000, about 10% above its measurement, when
+ * Parallel chains gained an entry hub in the layout (#707), measuring 929,021 raw and
+ * 279,925 gzip. That change added about 3,600 bytes raw and 1,000 gzip (DagreLayout ships
+ * twice in the CLI), but the build was already at 925,412 / 278,886, within 1.1% of the
+ * budget before it.
+ *
+ * That previous budget, 935,000 / 282,000, was set when the CLI gained `sfn-diagram mcp`
  * (#288), measuring 849,827 raw and 256,047 gzip. That change added 36,601 bytes raw and
  * 11,018 gzip to a build at 813,226 / 245,029, leaving 3.4% gzip headroom. The MCP
  * protocol layer is hand-rolled: bundling the official SDK measured 604-820 KB raw on
@@ -181,7 +187,7 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  */
 export const BUNDLE_BUDGETS = {
     'aws.js': { gzip: 1160, raw: 3050 },
-    'bin.js': { gzip: 282000, raw: 935000 },
+    'bin.js': { gzip: 308000, raw: 1022000 },
     'cfn.js': { gzip: 13650, raw: 44000 },
     'ci.js': { gzip: 114000, raw: 390000 },
     'element-auto.js': { gzip: 143000, raw: 492000 },

@@ -17,6 +17,7 @@ import {
     isLaneRoute,
     loopBackIntoChain,
     parallelBesideChain,
+    parallelChainInChain,
     parallelInChain,
     pulledShape,
     randomCatchMachines,
@@ -550,24 +551,131 @@ describe('Container edge direction', () => {
     });
 });
 
+type FlowLayout = 'LR' | 'TB';
+
+interface MapStateParams {
+    next?: string;
+    prefix: string;
+}
+
+interface BuildForkChainParams {
+    branchCount?: number;
+    branchOf: (prefix: string) => AslDefinition;
+    length: number;
+}
+
+interface LayoutOfParams {
+    definition: AslDefinition;
+    layout: FlowLayout;
+}
+
+interface SpanAlongParams {
+    layout: FlowLayout;
+    result: LayoutResult;
+}
+
+interface FlowSpan {
+    centre: number;
+    end: number;
+    start: number;
+}
+
+const mapState = ({ next, prefix }: MapStateParams): AslState => ({
+    Type: 'Map',
+    ItemProcessor: {
+        StartAt: `${prefix}Task`,
+        States: {
+            [`${prefix}Task`]: {
+                Type: 'Task',
+                Resource: 'arn:aws:lambda:us-east-1:123456789012:function:Worker',
+                End: true,
+            },
+        },
+    },
+    ...(next ? { Next: next } : { End: true }),
+});
+
+const branchShapes: Record<string, (prefix: string) => AslDefinition> = {
+    'a Map as its only state': (prefix) => ({
+        StartAt: `${prefix}Map`,
+        States: { [`${prefix}Map`]: mapState({ prefix }) },
+    }),
+    'a Map as its last state': (prefix) => ({
+        StartAt: `${prefix}Lead`,
+        States: {
+            [`${prefix}Lead`]: { Type: 'Pass', Next: `${prefix}Map` },
+            [`${prefix}Map`]: mapState({ prefix }),
+        },
+    }),
+    'a Map as its first state': (prefix) => ({
+        StartAt: `${prefix}Map`,
+        States: {
+            [`${prefix}Map`]: mapState({ next: `${prefix}After`, prefix }),
+            [`${prefix}After`]: { Type: 'Pass', End: true },
+        },
+    }),
+    'a Parallel holding a Map as its only state': (prefix) => ({
+        StartAt: `${prefix}Inner`,
+        States: {
+            [`${prefix}Inner`]: {
+                Type: 'Parallel',
+                Branches: [{ StartAt: `${prefix}Map`, States: { [`${prefix}Map`]: mapState({ prefix }) } }],
+                End: true,
+            },
+        },
+    }),
+};
+
+const buildForkChain = ({ branchCount, branchOf, length }: BuildForkChainParams): AslDefinition => {
+    const states: Record<string, AslState> = {};
+    for (let index = 0; index < length; index++) {
+        states[`Fork${index}`] = {
+            Type: 'Parallel',
+            Branches: Array.from({ length: branchCount ?? 2 }, (_, branchIndex) =>
+                branchOf(`F${index}B${branchIndex}`),
+            ),
+            Next: index === length - 1 ? 'Done' : `Fork${index + 1}`,
+        };
+    }
+    states.Done = { Type: 'Succeed' };
+    return { StartAt: 'Fork0', States: states };
+};
+
+const layoutOf = ({ definition, layout }: LayoutOfParams): { parsed: StateNode[]; result: LayoutResult } => {
+    const { edges, nodes } = parseAsl({ definition });
+    return { parsed: nodes, result: new DagreLayout({ layout }).calculate(nodes, edges) };
+};
+
+interface FindLaidOutNodeParams {
+    id: string;
+    result: LayoutResult;
+}
+
+const findLaidOutNode = ({ id, result }: FindLaidOutNodeParams): StateNode => {
+    const node = result.nodes.find((candidate) => candidate.id === id);
+    if (!node) throw new Error(`No laid-out node '${id}'`);
+    return node;
+};
+
+/** Look up a laid-out node's span along the flow axis of `layout`. */
+const spanAlong = ({ layout, result }: SpanAlongParams) => {
+    return (id: string): FlowSpan => {
+        const node = findLaidOutNode({ id, result });
+        const centre = (layout === 'TB' ? node.y : node.x) ?? NaN;
+        const size = (layout === 'TB' ? node.height : node.width) ?? NaN;
+        return { centre, end: centre + size / 2, start: centre - size / 2 };
+    };
+};
+
+/** Look up a laid-out node's size across the flow axis of `layout`: its width in TB, its height in LR. */
+const sizeAcross = ({ layout, result }: SpanAlongParams) => {
+    return (id: string): number => {
+        const node = findLaidOutNode({ id, result });
+        return (layout === 'TB' ? node.width : node.height) ?? NaN;
+    };
+};
+
 describe('Containers that start or end a branch', () => {
-    type FlowLayout = 'LR' | 'TB';
-
-    interface MapStateParams {
-        next?: string;
-        prefix: string;
-    }
-
-    interface BuildForkChainParams {
-        branchOf: (prefix: string) => AslDefinition;
-        length: number;
-    }
-
-    interface LayoutOfParams {
-        definition: AslDefinition;
-        layout: FlowLayout;
-    }
-
     interface DescendantIdsParams {
         containerId: string;
         nodes: StateNode[];
@@ -577,81 +685,6 @@ describe('Containers that start or end a branch', () => {
         containerId: string;
         nodes: StateNode[];
     }
-
-    interface SpanAlongParams {
-        layout: FlowLayout;
-        result: LayoutResult;
-    }
-
-    interface FlowSpan {
-        centre: number;
-        end: number;
-        start: number;
-    }
-
-    const mapState = ({ next, prefix }: MapStateParams): AslState => ({
-        Type: 'Map',
-        ItemProcessor: {
-            StartAt: `${prefix}Task`,
-            States: {
-                [`${prefix}Task`]: {
-                    Type: 'Task',
-                    Resource: 'arn:aws:lambda:us-east-1:123456789012:function:Worker',
-                    End: true,
-                },
-            },
-        },
-        ...(next ? { Next: next } : { End: true }),
-    });
-
-    const branchShapes: Record<string, (prefix: string) => AslDefinition> = {
-        'a Map as its only state': (prefix) => ({
-            StartAt: `${prefix}Map`,
-            States: { [`${prefix}Map`]: mapState({ prefix }) },
-        }),
-        'a Map as its last state': (prefix) => ({
-            StartAt: `${prefix}Lead`,
-            States: {
-                [`${prefix}Lead`]: { Type: 'Pass', Next: `${prefix}Map` },
-                [`${prefix}Map`]: mapState({ prefix }),
-            },
-        }),
-        'a Map as its first state': (prefix) => ({
-            StartAt: `${prefix}Map`,
-            States: {
-                [`${prefix}Map`]: mapState({ next: `${prefix}After`, prefix }),
-                [`${prefix}After`]: { Type: 'Pass', End: true },
-            },
-        }),
-        'a Parallel holding a Map as its only state': (prefix) => ({
-            StartAt: `${prefix}Inner`,
-            States: {
-                [`${prefix}Inner`]: {
-                    Type: 'Parallel',
-                    Branches: [{ StartAt: `${prefix}Map`, States: { [`${prefix}Map`]: mapState({ prefix }) } }],
-                    End: true,
-                },
-            },
-        }),
-    };
-
-    const buildForkChain = ({ branchOf, length }: BuildForkChainParams): AslDefinition => {
-        const states: Record<string, AslState> = {};
-        for (let index = 0; index < length; index++) {
-            states[`Fork${index}`] = {
-                Type: 'Parallel',
-                Branches: [0, 1].map((branchIndex) => branchOf(`F${index}B${branchIndex}`)),
-                Next: index === length - 1 ? 'Done' : `Fork${index + 1}`,
-            };
-        }
-        states.Done = { Type: 'Succeed' };
-        return { StartAt: 'Fork0', States: states };
-    };
-
-    const layoutOf = ({ definition, layout }: LayoutOfParams): { parsed: StateNode[]; result: LayoutResult } => {
-        const { edges, nodes } = parseAsl({ definition });
-        return { parsed: nodes, result: new DagreLayout({ layout }).calculate(nodes, edges) };
-    };
 
     const descendantIds = ({ containerId, nodes }: DescendantIdsParams): string[] => {
         const nodesById = new Map(nodes.map((node) => [node.id, node]));
@@ -673,17 +706,6 @@ describe('Containers that start or end a branch', () => {
             const node = nodesById.get(id);
             return node !== undefined && !isOpenContainer(node);
         });
-    };
-
-    /** Look up a laid-out node's span along the flow axis of `layout`. */
-    const spanAlong = ({ layout, result }: SpanAlongParams) => {
-        return (id: string): FlowSpan => {
-            const node = result.nodes.find((candidate) => candidate.id === id);
-            if (!node) throw new Error(`No laid-out node '${id}'`);
-            const centre = (layout === 'TB' ? node.y : node.x) ?? NaN;
-            const size = (layout === 'TB' ? node.height : node.width) ?? NaN;
-            return { centre, end: centre + size / 2, start: centre - size / 2 };
-        };
     };
 
     describe.each(['TB', 'LR'] as const)('%s', (layout) => {
@@ -748,6 +770,112 @@ describe('Containers that start or end a branch', () => {
     });
 });
 
+describe('Parallel chains', () => {
+    const threePasses = (prefix: string): AslDefinition => ({
+        StartAt: `${prefix}P0`,
+        States: {
+            [`${prefix}P0`]: { Type: 'Pass', Next: `${prefix}P1` },
+            [`${prefix}P1`]: { Type: 'Pass', Next: `${prefix}P2` },
+            [`${prefix}P2`]: { Type: 'Pass', End: true },
+        },
+    });
+
+    const onePassBranch = (id: string): AslDefinition => ({
+        StartAt: id,
+        States: { [id]: { Type: 'Pass', End: true } },
+    });
+
+    const chainCases: [string, (prefix: string) => AslDefinition, number][] = [
+        ['three Passes', threePasses, 2],
+        ['three Passes, in three branches', threePasses, 3],
+        ...Object.entries(branchShapes).map(
+            ([name, branchOf]): [string, (prefix: string) => AslDefinition, number] => [name, branchOf, 2],
+        ),
+    ];
+
+    describe.each(['TB', 'LR'] as const)('%s', (layout) => {
+        it.each(chainCases)(
+            'lays out each Parallel in a chain whose branches have %s at the size it has alone',
+            (_name, branchOf, branchCount) => {
+                const { result: aloneResult } = layoutOf({
+                    definition: buildForkChain({ branchCount, branchOf, length: 1 }),
+                    layout,
+                });
+                const alone = sizeAcross({ layout, result: aloneResult })('Fork0');
+                const { result: chainResult } = layoutOf({
+                    definition: buildForkChain({ branchCount, branchOf, length: 6 }),
+                    layout,
+                });
+                const sizeOf = sizeAcross({ layout, result: chainResult });
+
+                for (let index = 0; index < 6; index++) {
+                    expect(sizeOf(`Fork${index}`), `Fork${index}`).toBeCloseTo(alone, 6);
+                }
+            },
+        );
+    });
+
+    it.each(['TB', 'LR'] as const)(
+        "keeps a Parallel's branches on one rank when a Choice loops back into it (%s)",
+        (layout) => {
+            const definition: AslDefinition = {
+                StartAt: 'Init',
+                States: {
+                    Init: { Type: 'Pass', Next: 'Fork' },
+                    Fork: {
+                        Type: 'Parallel',
+                        Branches: [onePassBranch('ForkB0'), onePassBranch('ForkB1')],
+                        Next: 'Check',
+                    },
+                    Check: {
+                        Type: 'Choice',
+                        Choices: [{ Variable: '$.again', BooleanEquals: true, Next: 'Fork' }],
+                        Default: 'Done',
+                    },
+                    Done: { Type: 'Succeed' },
+                },
+            };
+            const { result } = layoutOf({ definition, layout });
+            const span = spanAlong({ layout, result });
+
+            expect(span('ForkB1').centre).toBeCloseTo(span('ForkB0').centre, 6);
+            for (const id of ['ForkB0', 'ForkB1']) {
+                expect(span('Check').start, id).toBeGreaterThan(span(id).end);
+            }
+        },
+    );
+
+    it("ranks a Parallel's entry states below the later of two states that lead into it", () => {
+        const definition: AslDefinition = {
+            StartAt: 'Route',
+            States: {
+                Route: {
+                    Type: 'Choice',
+                    Choices: [{ Variable: '$.short', BooleanEquals: true, Next: 'Short' }],
+                    Default: 'Long1',
+                },
+                Short: { Type: 'Pass', Next: 'Fork' },
+                Long1: { Type: 'Pass', Next: 'Long2' },
+                Long2: { Type: 'Pass', Next: 'Long3' },
+                Long3: { Type: 'Pass', Next: 'Fork' },
+                Fork: {
+                    Type: 'Parallel',
+                    Branches: [onePassBranch('ForkB0'), onePassBranch('ForkB1')],
+                    Next: 'Done',
+                },
+                Done: { Type: 'Succeed' },
+            },
+        };
+        const { result } = layoutOf({ definition, layout: 'TB' });
+        const span = spanAlong({ layout: 'TB', result });
+
+        for (const entry of ['ForkB0', 'ForkB1']) {
+            expect(span(entry).start, entry).toBeGreaterThan(span('Short').end);
+            expect(span(entry).start, entry).toBeGreaterThan(span('Long3').end);
+        }
+    });
+});
+
 describe('Shared catch handlers', () => {
     const layoutOf = (definition: AslDefinition, layout: LayoutDirection = 'TB', rankSeparation = 50) => {
         const { nodes, edges } = parseAsl({ definition });
@@ -773,6 +901,12 @@ describe('Shared catch handlers', () => {
                 expect(Math.abs(point.x - laneX)).toBeLessThan(1e-6);
             }
         }
+    });
+
+    it('keeps a catch lane for a catcher whose path to the next one runs through a Parallel chain', () => {
+        const result = layoutOf(parallelChainInChain());
+        const fromT2 = errorEdges(result, 'Failed').find((edge) => edge.from === 'T2');
+        expect(fromT2?.catchLane).toBe(true);
     });
 
     it('keeps the handler below every catcher when a branch rejoins late', () => {
