@@ -136,6 +136,39 @@ function resolveEntryStates(params: ResolveEntryStatesParams): string[] {
     return resolve(params.containerId);
 }
 
+/** How an edge takes part in dagre ranking. */
+type RankRole = 'entry' | 'exit' | 'plain' | 'skip';
+
+/** Parameters for {@link rankRoleOf}. */
+interface RankRoleOfParams {
+    /** Ids of every open container. None of them is a dagre node. */
+    containerIds: Set<string>;
+    edge: GraphEdge;
+    isMarkerId: (id: string) => boolean;
+}
+
+/**
+ * How dagre ranks an edge. An "entry" edge is redirected onto its container's entry states
+ * (or its hub), an "exit" edge from its container's end markers, a "plain" edge is ranked as
+ * it is, and a "skip" edge is never ranked: a self-loop, or an edge that touches an open
+ * container and is routed manually.
+ *
+ * A visual-only edge is normally routed manually too, except between two states that are
+ * not open containers: a collapsed container's `-> Next` edge relies on that, since the
+ * end-marker edge that used to carry its ranking is removed with the container's contents.
+ */
+function rankRoleOf(params: RankRoleOfParams): RankRole {
+    const { containerIds, edge, isMarkerId } = params;
+    if (edge.from === edge.to) return 'skip';
+    const fromIsContainer = containerIds.has(edge.from);
+    const toIsContainer = containerIds.has(edge.to);
+    if (edge.visualOnly && (fromIsContainer || toIsContainer)) return 'skip';
+    if (fromIsContainer && !toIsContainer && isMarkerId(edge.to)) return 'exit';
+    if (toIsContainer && !fromIsContainer) return 'entry';
+    if (fromIsContainer || toIsContainer) return 'skip';
+    return 'plain';
+}
+
 /** Parameters for {@link planEntryHubs}. */
 interface PlanEntryHubsParams {
     /** Ids of every open container. None of them is a dagre node. */
@@ -168,6 +201,8 @@ interface EntryHub {
  *
  * The hub costs one rank, because dagre needs every edge to span a whole rank: a smaller
  * `minlen` crashes it. Only this shape gets a hub, so every other graph lays out as before.
+ * A back edge reaches the hub reversed, from the hub to its source (see
+ * findContainerBackEdges).
  */
 function planEntryHubs(params: PlanEntryHubsParams): Map<string, EntryHub> {
     const { containerIds, edges, entryChildrenByContainer, nodeIds } = params;
@@ -198,6 +233,94 @@ function planEntryHubs(params: PlanEntryHubsParams): Map<string, EntryHub> {
         hubs.set(containerId, { entryStates, hubId });
     }
     return hubs;
+}
+
+/** Parameters for {@link findContainerBackEdges}. */
+interface FindContainerBackEdgesParams {
+    /** Ids of every open container. None of them is a dagre node. */
+    containerIds: Set<string>;
+    /** Every graph edge, before ranking filters them. */
+    edges: GraphEdge[];
+    /** Each open container's entry children: the targets of its visual-only child edges. */
+    entryChildrenByContainer: Map<string, string[]>;
+    /** Each open container's end markers, which its exit edges are ranked from. */
+    exitMarkersByContainer: Map<string, string[]>;
+    isMarkerId: (id: string) => boolean;
+    /** Every graph node, in the order dagre receives the layout nodes. */
+    nodes: StateNode[];
+}
+
+/**
+ * Find the edges into a container with two or more entry states that close a loop, so they
+ * can be ranked reversed, from the container to the edge's source.
+ *
+ * dagre breaks cycles with a depth-first search (`dfsFAS`) and reverses every edge that
+ * reaches a node on its stack. An edge into a container is redirected onto each entry state,
+ * and the open container is not a dagre node. So when that edge closes a loop, the search
+ * enters the loop at the first entry state and reaches the others through the edge's source.
+ * It then reverses an edge inside the other branches instead, and ranks them below the loop
+ * (#712). This runs the same search with each container as one node, which picks the edge
+ * into the container.
+ *
+ * A container with one entry state is left to dagre: its redirect is one edge, which dagre
+ * already reverses, and reversing it here would move it in dagre's edge order and mirror
+ * the layout.
+ */
+function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<string> {
+    const { containerIds, edges, entryChildrenByContainer, exitMarkersByContainer, isMarkerId, nodes } =
+        params;
+    const multiEntryContainers = new Set(
+        [...containerIds].filter(
+            (containerId) =>
+                resolveEntryStates({ containerId, containerIds, entryChildrenByContainer }).length >= 2,
+        ),
+    );
+
+    const successors = new Map<string, Array<{ edgeId?: string; to: string }>>();
+    const link = (from: string, to: string, edgeId?: string): void => {
+        const targets = successors.get(from) ?? [];
+        targets.push({ edgeId, to });
+        successors.set(from, targets);
+    };
+    for (const [containerId, children] of entryChildrenByContainer) {
+        for (const child of children) link(containerId, child);
+    }
+    for (const edge of edges) {
+        switch (rankRoleOf({ containerIds, edge, isMarkerId })) {
+            case 'plain':
+                link(edge.from, edge.to);
+                break;
+            case 'exit':
+                for (const marker of exitMarkersByContainer.get(edge.from) ?? []) link(marker, edge.to);
+                break;
+            case 'entry':
+                link(edge.from, edge.to, edge.id);
+                break;
+            case 'skip':
+                break;
+        }
+    }
+
+    const backEdgeIds = new Set<string>();
+    const visited = new Set<string>();
+    const onStack = new Set<string>();
+    const visit = (id: string): void => {
+        if (visited.has(id)) return;
+        visited.add(id);
+        onStack.add(id);
+        for (const next of successors.get(id) ?? []) {
+            if (onStack.has(next.to)) {
+                if (next.edgeId !== undefined && multiEntryContainers.has(next.to)) {
+                    backEdgeIds.add(next.edgeId);
+                }
+            } else {
+                visit(next.to);
+            }
+        }
+        onStack.delete(id);
+    };
+    for (const node of nodes) visit(node.id);
+    return backEdgeIds;
 }
 
 /** An edge queued for dagre ranking, with the attributes and name it is stored under. */
@@ -336,7 +459,9 @@ export class DagreLayout {
         // edge from a container to the end marker of the branch it closes is redirected
         // from the container's own end markers, so the contents rank between neighbours.
         // When two or more states lead into a container with two or more entry states,
-        // those edges meet at one hub node first (see planEntryHubs).
+        // those edges meet at one hub node first (see planEntryHubs). An edge into such a
+        // container that closes a loop is ranked reversed, from the entry states (or the
+        // hub) to its source (see findContainerBackEdges).
         const containerIds = new Set(
             nodes
                 .filter((node) => isOpenContainer(node))
@@ -368,6 +493,14 @@ export class DagreLayout {
                 .filter((node) => isOpenContainer(node))
                 .map((node) => [node.id, (node.children ?? []).filter(isMarkerId)]),
         );
+        const backEdgeIds = findContainerBackEdges({
+            containerIds,
+            edges,
+            entryChildrenByContainer,
+            exitMarkersByContainer,
+            isMarkerId,
+            nodes,
+        });
         const entryHubs = planEntryHubs({
             containerIds,
             edges,
@@ -390,30 +523,17 @@ export class DagreLayout {
             });
         });
 
-        // Add edges (visual-only edges are normally routed manually, never fed to
-        // dagre for ranking — except a visual-only edge between two non-open-container
-        // endpoints, which still needs a rank: a collapsed container's `-> Next` edge
-        // relies on this, since the non-visual end-marker edge that used to carry
-        // ranking is deleted along with the container's descendants by applyCollapse.
-        // Self-loops (Retry) are always excluded — they're never meaningfully ranked.
+        // Add edges (see rankRoleOf for which ones dagre ranks).
         const rankedEdges: RankedEdge[] = [];
-        edges
-            .filter((edge) => {
-                if (edge.from === edge.to) {
-                    return false;
-                }
-                if (!edge.visualOnly) {
-                    return true;
-                }
-                return (
-                    !containerIds.has(edge.from) && !containerIds.has(edge.to)
-                );
-            })
-            .forEach((edge) => {
-                const toIsContainer = containerIds.has(edge.to);
-                const fromIsContainer = containerIds.has(edge.from);
-
-                if (fromIsContainer && !toIsContainer && isMarkerId(edge.to)) {
+        // dfsFAS re-adds each edge it reverses at the end of the edge list, and dagre is
+        // sensitive to edge order: a reversed hub edge pushed in place mirrors layouts that
+        // are correct today, so these go after the loop.
+        const reversedHubEdges: RankedEdge[] = [];
+        for (const edge of edges) {
+            switch (rankRoleOf({ containerIds, edge, isMarkerId })) {
+                case 'skip':
+                    break;
+                case 'exit':
                     // The container ends its enclosing branch: rank that branch's end marker
                     // below the container's own end markers. If one of those ends a container
                     // in turn, its edge is redirected here too, so nesting resolves per edge.
@@ -426,18 +546,19 @@ export class DagreLayout {
                             to: edge.to,
                         });
                     }
-                    return;
-                }
-                if (toIsContainer && !fromIsContainer) {
+                    break;
+                case 'entry': {
+                    const reversed = backEdgeIds.has(edge.id);
                     const hub = entryHubs.get(edge.to);
                     if (hub) {
-                        rankedEdges.push({
+                        const hubEdge: RankedEdge = {
                             edge,
-                            from: edge.from,
+                            from: reversed ? hub.hubId : edge.from,
                             label: { label: edge.label, type: edge.type },
                             name: `${edge.id}#entry#${hub.hubId}`,
-                            to: hub.hubId,
-                        });
+                            to: reversed ? edge.from : hub.hubId,
+                        };
+                        (reversed ? reversedHubEdges : rankedEdges).push(hubEdge);
                         if (!linkedHubIds.has(hub.hubId)) {
                             linkedHubIds.add(hub.hubId);
                             for (const child of hub.entryStates) {
@@ -450,7 +571,7 @@ export class DagreLayout {
                                 });
                             }
                         }
-                        return;
+                        break;
                     }
                     // Rank the source above the container's entry states. Adding the literal
                     // source->container edge would make dagre create a dimensionless phantom
@@ -462,27 +583,26 @@ export class DagreLayout {
                     })) {
                         rankedEdges.push({
                             edge,
-                            from: edge.from,
+                            from: reversed ? child : edge.from,
                             label: { label: edge.label, type: edge.type },
                             name: `${edge.id}#entry#${child}`,
-                            to: child,
+                            to: reversed ? edge.from : child,
                         });
                     }
-                    return;
+                    break;
                 }
-                if (fromIsContainer || toIsContainer) {
-                    // Any other container-touching edge is routed manually below.
-                    return;
-                }
-
-                rankedEdges.push({
-                    edge,
-                    from: edge.from,
-                    label: this.dagreEdgeLabel({ edge }),
-                    name: edge.id,
-                    to: edge.to,
-                });
-            });
+                case 'plain':
+                    rankedEdges.push({
+                        edge,
+                        from: edge.from,
+                        label: this.dagreEdgeLabel({ edge }),
+                        name: edge.id,
+                        to: edge.to,
+                    });
+                    break;
+            }
+        }
+        rankedEdges.push(...reversedHubEdges);
 
         // A catch handler that many states share would otherwise make dagre insert a
         // dummy node per rank for every long catch edge into it, which is quadratic.

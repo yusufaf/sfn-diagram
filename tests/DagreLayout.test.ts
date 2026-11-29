@@ -845,6 +845,36 @@ describe('Parallel chains', () => {
         },
     );
 
+    describe.each(['TB', 'LR'] as const)('a Parallel that is the first state (%s)', (layout) => {
+        const loopChoice = (next: string): AslState => ({
+            Type: 'Choice',
+            Choices: [{ Variable: '$.again', BooleanEquals: true, Next: 'Fork' }],
+            Default: next,
+        });
+
+        it.each([
+            ['one Choice loops', ['Check']],
+            ['two Choices loop', ['Check', 'Recheck']],
+        ] as const)('keeps its branches on one rank above its successor when %s back into it', (_name, choices) => {
+            const states: Record<string, AslState> = {
+                Fork: {
+                    Type: 'Parallel',
+                    Branches: [onePassBranch('ForkB0'), onePassBranch('ForkB1')],
+                    Next: choices[0],
+                },
+            };
+            choices.forEach((id, index) => {
+                states[id] = loopChoice(choices[index + 1] ?? 'Done');
+            });
+            states.Done = { Type: 'Succeed' };
+            const { result } = layoutOf({ definition: { StartAt: 'Fork', States: states }, layout });
+            const span = spanAlong({ layout, result });
+
+            expect(span('ForkB1').centre).toBeCloseTo(span('ForkB0').centre, 6);
+            expect(span('Check').start).toBeGreaterThan(span('Fork').end);
+        });
+    });
+
     it("ranks a Parallel's entry states below the later of two states that lead into it", () => {
         const definition: AslDefinition = {
             StartAt: 'Route',
