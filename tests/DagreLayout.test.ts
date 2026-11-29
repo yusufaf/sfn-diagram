@@ -2,9 +2,9 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import { DagreLayout, type LayoutResult } from '../src/layout';
-import type { StateNode, GraphEdge, AslDefinition, LayoutDirection } from '../src/types';
+import type { StateNode, GraphEdge, AslDefinition, AslState, LayoutDirection } from '../src/types';
 import { parseAsl } from '../src/AslParser';
-import { applyCollapse } from '../src/graph';
+import { applyCollapse, branchEndMarkerId, isOpenContainer, iteratorEndMarkerId } from '../src/graph';
 import { CONTAINER_HEADER_HEIGHT } from '../src/constants';
 import { getTheme } from '../src/config/themes';
 import { measureEdgeLabel } from '../src/layout/edgeLabel';
@@ -547,6 +547,204 @@ describe('Container edge direction', () => {
 
             expect(labelled - unlabelled).toBeGreaterThanOrEqual(labelHeight - 0.5);
         });
+    });
+});
+
+describe('Containers that start or end a branch', () => {
+    type FlowLayout = 'LR' | 'TB';
+
+    interface MapStateParams {
+        next?: string;
+        prefix: string;
+    }
+
+    interface BuildForkChainParams {
+        branchOf: (prefix: string) => AslDefinition;
+        length: number;
+    }
+
+    interface LayoutOfParams {
+        definition: AslDefinition;
+        layout: FlowLayout;
+    }
+
+    interface DescendantIdsParams {
+        containerId: string;
+        nodes: StateNode[];
+    }
+
+    interface LaidOutDescendantIdsParams {
+        containerId: string;
+        nodes: StateNode[];
+    }
+
+    interface SpanAlongParams {
+        layout: FlowLayout;
+        result: LayoutResult;
+    }
+
+    interface FlowSpan {
+        centre: number;
+        end: number;
+        start: number;
+    }
+
+    const mapState = ({ next, prefix }: MapStateParams): AslState => ({
+        Type: 'Map',
+        ItemProcessor: {
+            StartAt: `${prefix}Task`,
+            States: {
+                [`${prefix}Task`]: {
+                    Type: 'Task',
+                    Resource: 'arn:aws:lambda:us-east-1:123456789012:function:Worker',
+                    End: true,
+                },
+            },
+        },
+        ...(next ? { Next: next } : { End: true }),
+    });
+
+    const branchShapes: Record<string, (prefix: string) => AslDefinition> = {
+        'a Map as its only state': (prefix) => ({
+            StartAt: `${prefix}Map`,
+            States: { [`${prefix}Map`]: mapState({ prefix }) },
+        }),
+        'a Map as its last state': (prefix) => ({
+            StartAt: `${prefix}Lead`,
+            States: {
+                [`${prefix}Lead`]: { Type: 'Pass', Next: `${prefix}Map` },
+                [`${prefix}Map`]: mapState({ prefix }),
+            },
+        }),
+        'a Map as its first state': (prefix) => ({
+            StartAt: `${prefix}Map`,
+            States: {
+                [`${prefix}Map`]: mapState({ next: `${prefix}After`, prefix }),
+                [`${prefix}After`]: { Type: 'Pass', End: true },
+            },
+        }),
+        'a Parallel holding a Map as its only state': (prefix) => ({
+            StartAt: `${prefix}Inner`,
+            States: {
+                [`${prefix}Inner`]: {
+                    Type: 'Parallel',
+                    Branches: [{ StartAt: `${prefix}Map`, States: { [`${prefix}Map`]: mapState({ prefix }) } }],
+                    End: true,
+                },
+            },
+        }),
+    };
+
+    const buildForkChain = ({ branchOf, length }: BuildForkChainParams): AslDefinition => {
+        const states: Record<string, AslState> = {};
+        for (let index = 0; index < length; index++) {
+            states[`Fork${index}`] = {
+                Type: 'Parallel',
+                Branches: [0, 1].map((branchIndex) => branchOf(`F${index}B${branchIndex}`)),
+                Next: index === length - 1 ? 'Done' : `Fork${index + 1}`,
+            };
+        }
+        states.Done = { Type: 'Succeed' };
+        return { StartAt: 'Fork0', States: states };
+    };
+
+    const layoutOf = ({ definition, layout }: LayoutOfParams): { parsed: StateNode[]; result: LayoutResult } => {
+        const { edges, nodes } = parseAsl({ definition });
+        return { parsed: nodes, result: new DagreLayout({ layout }).calculate(nodes, edges) };
+    };
+
+    const descendantIds = ({ containerId, nodes }: DescendantIdsParams): string[] => {
+        const nodesById = new Map(nodes.map((node) => [node.id, node]));
+        const descendants: string[] = [];
+        const visit = (id: string): void => {
+            for (const childId of nodesById.get(id)?.children ?? []) {
+                descendants.push(childId);
+                visit(childId);
+            }
+        };
+        visit(containerId);
+        return descendants;
+    };
+
+    /** Ids under `containerId` that dagre laid out: markers and states, not open containers. */
+    const laidOutDescendantIds = ({ containerId, nodes }: LaidOutDescendantIdsParams): string[] => {
+        const nodesById = new Map(nodes.map((node) => [node.id, node]));
+        return descendantIds({ containerId, nodes }).filter((id) => {
+            const node = nodesById.get(id);
+            return node !== undefined && !isOpenContainer(node);
+        });
+    };
+
+    /** Look up a laid-out node's span along the flow axis of `layout`. */
+    const spanAlong = ({ layout, result }: SpanAlongParams) => {
+        return (id: string): FlowSpan => {
+            const node = result.nodes.find((candidate) => candidate.id === id);
+            if (!node) throw new Error(`No laid-out node '${id}'`);
+            const centre = (layout === 'TB' ? node.y : node.x) ?? NaN;
+            const size = (layout === 'TB' ? node.height : node.width) ?? NaN;
+            return { centre, end: centre + size / 2, start: centre - size / 2 };
+        };
+    };
+
+    describe.each(['TB', 'LR'] as const)('%s', (layout) => {
+        it.each(Object.entries(branchShapes))('stacks a Parallel chain whose branches have %s', (_name, branchOf) => {
+            const { parsed, result } = layoutOf({ definition: buildForkChain({ branchOf, length: 3 }), layout });
+            const span = spanAlong({ layout, result });
+
+            for (const index of [1, 2]) {
+                expect(span(`Fork${index}`).centre).toBeGreaterThan(span(`Fork${index - 1}`).end);
+            }
+            const doneStart = span('Done').start;
+            const insideLastFork = laidOutDescendantIds({ containerId: 'Fork2', nodes: parsed });
+            expect(insideLastFork.length).toBeGreaterThan(0);
+            for (const id of insideLastFork) {
+                expect(doneStart, id).toBeGreaterThan(span(id).end);
+            }
+        });
+    });
+
+    it('ranks the states around a Parallel nested two deep in the first state of a branch', () => {
+        const definition: AslDefinition = {
+            StartAt: 'Start',
+            States: {
+                Start: { Type: 'Pass', Next: 'Outer' },
+                Outer: {
+                    Type: 'Parallel',
+                    Branches: [
+                        {
+                            StartAt: 'Inner',
+                            States: {
+                                Inner: {
+                                    Type: 'Parallel',
+                                    Branches: [{ StartAt: 'Loop', States: { Loop: mapState({ prefix: 'Loop' }) } }],
+                                    End: true,
+                                },
+                            },
+                        },
+                    ],
+                    Next: 'Done',
+                },
+                Done: { Type: 'Succeed' },
+            },
+        };
+        const { parsed, result } = layoutOf({ definition, layout: 'TB' });
+        const span = spanAlong({ layout: 'TB', result });
+
+        expect(span('LoopTask').start).toBeGreaterThan(span('Start').end);
+        const doneStart = span('Done').start;
+        for (const id of laidOutDescendantIds({ containerId: 'Outer', nodes: parsed })) {
+            expect(doneStart, id).toBeGreaterThan(span(id).end);
+        }
+    });
+
+    it('ranks Complete below the Map that ends a branch of nested-map', () => {
+        const { result } = layoutOf({ definition: loadFixture('nested-map'), layout: 'TB' });
+        const span = spanAlong({ layout: 'TB', result });
+
+        expect(span(branchEndMarkerId('FanOut', 0)).centre).toBeGreaterThan(
+            span(iteratorEndMarkerId('ProcessBatch')).centre,
+        );
+        expect(span('Complete').start).toBeGreaterThanOrEqual(span('FanOut').end);
     });
 });
 
