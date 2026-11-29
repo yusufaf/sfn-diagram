@@ -47,6 +47,12 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      - uses: yusufaf/release-credits@3ea580c12ecd9b99144ea42a08b0fe2fd7e1cba7 # v1.0.1
+        continue-on-error: true
+        if: steps.release.outputs.releases_created == 'true'
+        with:
+          release-outputs: ${{ toJSON(steps.release.outputs) }}
+          token: ${{ steps.app-token.outputs.token }}
       # GitHub marks whichever release was published last as "Latest", and
       # release-please publishes the components one after another, so the Action
       # or an extension release otherwise takes the badge (and /releases/latest)
