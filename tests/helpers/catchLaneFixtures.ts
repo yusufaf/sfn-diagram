@@ -43,6 +43,32 @@ export const parallelInChain = (): AslDefinition => ({
     },
 });
 
+const twoPassBranches = (name: string): AslDefinition[] =>
+    [0, 1].map((branchIndex) => ({
+        StartAt: `${name}B${branchIndex}`,
+        States: { [`${name}B${branchIndex}`]: { Type: 'Pass', End: true } },
+    }));
+
+/**
+ * T1 -> T2 -> ParA -> ParB -> T3 -> T4 -> T5 -> Done, every Task catching into one
+ * `Failed`, with two one-Pass branches in each Parallel. ParA's branch ends rank into
+ * ParB through an entry hub, so T2 reaches the later catchers only through that hub.
+ */
+export const parallelChainInChain = (): AslDefinition => ({
+    StartAt: 'T1',
+    States: {
+        T1: task({ catchInto: 'Failed', next: 'T2' }),
+        T2: task({ catchInto: 'Failed', next: 'ParA' }),
+        ParA: { Type: 'Parallel', Branches: twoPassBranches('ParA'), Next: 'ParB' },
+        ParB: { Type: 'Parallel', Branches: twoPassBranches('ParB'), Next: 'T3' },
+        T3: task({ catchInto: 'Failed', next: 'T4' }),
+        T4: task({ catchInto: 'Failed', next: 'T5' }),
+        T5: task({ catchInto: 'Failed', next: 'Done' }),
+        Done: { Type: 'Succeed' },
+        Failed: { Type: 'Fail' },
+    },
+});
+
 /** A Map whose iterator chain I1..I4 catches into an in-iterator `IFail`. */
 export const catchersInsideMap = (): AslDefinition => ({
     StartAt: 'Fan',
