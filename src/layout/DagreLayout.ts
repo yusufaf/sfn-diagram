@@ -275,26 +275,30 @@ function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<strin
                 resolveEntryStates({ containerId, containerIds, entryChildrenByContainer }).length >= 2,
         ),
     );
+    if (multiEntryContainers.size === 0) return new Set();
 
     const successors = new Map<string, Array<{ edgeId?: string; to: string }>>();
-    const link = (from: string, to: string, edgeId?: string): void => {
+    const link = (target: { edgeId?: string; from: string; to: string }): void => {
+        const { edgeId, from, to } = target;
         const targets = successors.get(from) ?? [];
         targets.push({ edgeId, to });
         successors.set(from, targets);
     };
     for (const [containerId, children] of entryChildrenByContainer) {
-        for (const child of children) link(containerId, child);
+        for (const child of children) link({ from: containerId, to: child });
     }
     for (const edge of edges) {
         switch (rankRoleOf({ containerIds, edge, isMarkerId })) {
             case 'plain':
-                link(edge.from, edge.to);
+                link({ from: edge.from, to: edge.to });
                 break;
             case 'exit':
-                for (const marker of exitMarkersByContainer.get(edge.from) ?? []) link(marker, edge.to);
+                for (const marker of exitMarkersByContainer.get(edge.from) ?? []) {
+                    link({ from: marker, to: edge.to });
+                }
                 break;
             case 'entry':
-                link(edge.from, edge.to, edge.id);
+                link({ edgeId: edge.id, from: edge.from, to: edge.to });
                 break;
             case 'skip':
                 break;
