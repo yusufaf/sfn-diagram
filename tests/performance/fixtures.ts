@@ -107,10 +107,10 @@ interface BuildNestedContainerChainParams {
  * and container-edge routing run once per container. Each `length` adds 15 parsed
  * nodes (12 laid out by dagre), plus one `Done`.
  *
- * Each branch starts and ends with a Pass on purpose: a container as a branch's
- * first or last state is not ranked against its neighbours, so the Parallels
- * would lay out side by side instead of stacking, and a ratio test would time a
- * wide, mostly disconnected graph.
+ * Each branch starts and ends with a Pass. Before #706, a container as a branch's
+ * first or last state was not ranked against its neighbours, so the Parallels laid
+ * out side by side. That is fixed; the Passes stay so the measured sizes and the
+ * ratio baseline don't move.
  */
 export function buildNestedContainerChain(params: BuildNestedContainerChainParams): AslDefinition {
     const { length } = params;
