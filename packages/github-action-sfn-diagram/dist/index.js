@@ -56073,9 +56073,9 @@ var require_dist_cjs15 = __commonJS({
   }
 });
 
-// ../../node_modules/.pnpm/@aws-sdk+client-sfn@3.1177.0/node_modules/@aws-sdk/client-sfn/dist-cjs/index.js
+// ../../node_modules/.pnpm/@aws-sdk+client-sfn@3.1178.0/node_modules/@aws-sdk/client-sfn/dist-cjs/index.js
 var require_dist_cjs16 = __commonJS({
-  "../../node_modules/.pnpm/@aws-sdk+client-sfn@3.1177.0/node_modules/@aws-sdk/client-sfn/dist-cjs/index.js"(exports2) {
+  "../../node_modules/.pnpm/@aws-sdk+client-sfn@3.1178.0/node_modules/@aws-sdk/client-sfn/dist-cjs/index.js"(exports2) {
     var { awsEndpointFunctions: awsEndpointFunctions2, emitWarningIfUnsupportedVersion: emitWarningIfUnsupportedVersion$1, createDefaultUserAgentProvider: createDefaultUserAgentProvider2, getDefaultSocketTimeout: getDefaultSocketTimeout2, NODE_APP_ID_CONFIG_OPTIONS: NODE_APP_ID_CONFIG_OPTIONS2, getAwsRegionExtensionConfiguration: getAwsRegionExtensionConfiguration2, resolveAwsRegionExtensionConfiguration: resolveAwsRegionExtensionConfiguration2, resolveUserAgentConfig: resolveUserAgentConfig2, resolveHostHeaderConfig: resolveHostHeaderConfig2, getUserAgentPlugin: getUserAgentPlugin2, getHostHeaderPlugin: getHostHeaderPlugin2, getLoggerPlugin: getLoggerPlugin2, getRecursionDetectionPlugin: getRecursionDetectionPlugin2, getLongPollPlugin: getLongPollPlugin2 } = (init_client3(), __toCommonJS(client_exports2));
     var { getHttpAuthSchemeEndpointRuleSetPlugin: getHttpAuthSchemeEndpointRuleSetPlugin2, DefaultIdentityProviderConfig: DefaultIdentityProviderConfig2, getHttpSigningPlugin: getHttpSigningPlugin2, createPaginator: createPaginator2 } = (init_dist_es(), __toCommonJS(dist_es_exports));
     var { normalizeProvider: normalizeProvider3, getSmithyContext: getSmithyContext2, ServiceException: ServiceException2, NoOpLogger: NoOpLogger2, emitWarningIfUnsupportedVersion: emitWarningIfUnsupportedVersion3, loadConfigsForDefaultMode: loadConfigsForDefaultMode2, getDefaultExtensionConfiguration: getDefaultExtensionConfiguration2, resolveDefaultRuntimeConfig: resolveDefaultRuntimeConfig2, Client: Client2, makeBuilder: makeBuilder2, createAggregatedClient: createAggregatedClient2 } = (init_client2(), __toCommonJS(client_exports));
@@ -56144,7 +56144,7 @@ var require_dist_cjs16 = __commonJS({
       Region: { type: "builtInParams", name: "region" },
       UseDualStack: { type: "builtInParams", name: "useDualstackEndpoint" }
     };
-    var version = "3.1176.0";
+    var version = "3.1177.0";
     var packageInfo = {
       version
     };
@@ -72879,7 +72879,7 @@ bowser/bowser.mjs:
  * WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
  * SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
  *
- * @aws-sdk/client-sfn@3.1177.0, @aws-sdk/credential-provider-env@3.972.86, @aws-sdk/credential-provider-ini@3.973.32, @aws-sdk/credential-provider-node@3.972.99, @aws-sdk/token-providers@3.1177.0, @aws-sdk/xml-builder@3.972.43, @smithy/credential-provider-imds@4.5.2, @smithy/node-http-handler@4.14.2, @smithy/signature-v4@5.7.5:
+ * @aws-sdk/client-sfn@3.1178.0, @aws-sdk/credential-provider-env@3.972.86, @aws-sdk/credential-provider-ini@3.973.32, @aws-sdk/credential-provider-node@3.972.99, @aws-sdk/token-providers@3.1177.0, @aws-sdk/xml-builder@3.972.43, @smithy/credential-provider-imds@4.5.2, @smithy/node-http-handler@4.14.2, @smithy/signature-v4@5.7.5:
  *
  * Apache License
  *                            Version 2.0, January 2004
