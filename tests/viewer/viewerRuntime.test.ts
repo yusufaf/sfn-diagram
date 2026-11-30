@@ -612,6 +612,12 @@ describe('per-container collapse runtime', () => {
         await containerPage.close();
     });
 
+    // Toggling a container keeps it where it was on screen, which can push the other
+    // container out of the viewport, so each test starts from a fitted view.
+    beforeEach(async () => {
+        await containerPage.click('[data-sfn-zoom="fit"]');
+    });
+
     const hasState = (stateId: string): Promise<boolean> =>
         containerPage.evaluate((id) => document.querySelector(`[data-state-id="${id}"]`) !== null, stateId);
     const toggleLabel = (): Promise<string | null> =>

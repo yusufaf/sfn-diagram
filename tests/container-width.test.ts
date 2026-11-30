@@ -115,8 +115,9 @@ describe('container header width', () => {
             // calculateContainerBounds resolves nesting bottom-up), which can be
             // taller/wider than what dagre's rank-based sibling spacing accounted for
             // - containers are laid out as post-hoc boxes outside dagre's graph, so
-            // dagre never sees this growth. Same class of gap as the exclusion above:
-            // nesting's ranking-clearance interaction isn't handled yet either.
+            // dagre never sees this growth. Space along the flow axis is now inserted
+            // after layout (#709); a neighbour on the same layer as a box is #716,
+            // which also covers this exclusion catching every container.
             const ancestorsOfNestedContainerIds = new Set(
                 containers
                     .filter((container) =>

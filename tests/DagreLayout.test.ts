@@ -1,11 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
+import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { DagreLayout, type LayoutResult } from '../src/layout';
-import type { StateNode, GraphEdge, AslDefinition, AslState, LayoutDirection } from '../src/types';
+import type { StateNode, GraphEdge, AslDefinition, AslState, DiagramOptions, LayoutDirection } from '../src/types';
 import { parseAsl } from '../src/AslParser';
-import { applyCollapse, branchEndMarkerId, isOpenContainer, iteratorEndMarkerId } from '../src/graph';
-import { CONTAINER_HEADER_HEIGHT } from '../src/constants';
+import { applyCollapse, branchEndMarkerId, isMarkerNode, isOpenContainer, iteratorEndMarkerId } from '../src/graph';
+import { CONTAINER_FLOW_CLEARANCE, CONTAINER_HEADER_HEIGHT } from '../src/constants';
 import { getTheme } from '../src/config/themes';
 import { measureEdgeLabel } from '../src/layout/edgeLabel';
 import { buildSharedCatchChain } from './performance/fixtures';
@@ -551,7 +551,7 @@ describe('Container edge direction', () => {
     });
 });
 
-type FlowLayout = 'LR' | 'TB';
+type FlowLayout = LayoutDirection;
 
 interface MapStateParams {
     next?: string;
@@ -567,6 +567,7 @@ interface BuildForkChainParams {
 interface LayoutOfParams {
     definition: AslDefinition;
     layout: FlowLayout;
+    options?: DiagramOptions;
 }
 
 interface SpanAlongParams {
@@ -594,6 +595,40 @@ const mapState = ({ next, prefix }: MapStateParams): AslState => ({
     },
     ...(next ? { Next: next } : { End: true }),
 });
+
+const threePasses = (prefix: string): AslDefinition => ({
+    StartAt: `${prefix}P0`,
+    States: {
+        [`${prefix}P0`]: { Type: 'Pass', Next: `${prefix}P1` },
+        [`${prefix}P1`]: { Type: 'Pass', Next: `${prefix}P2` },
+        [`${prefix}P2`]: { Type: 'Pass', End: true },
+    },
+});
+
+/** `Start -> Outer[Inner[Loop Map]] -> Done`: a Parallel nested two deep at both ends of a branch. */
+const nestedTwoDeep: AslDefinition = {
+    StartAt: 'Start',
+    States: {
+        Start: { Type: 'Pass', Next: 'Outer' },
+        Outer: {
+            Type: 'Parallel',
+            Branches: [
+                {
+                    StartAt: 'Inner',
+                    States: {
+                        Inner: {
+                            Type: 'Parallel',
+                            Branches: [{ StartAt: 'Loop', States: { Loop: mapState({ prefix: 'Loop' }) } }],
+                            End: true,
+                        },
+                    },
+                },
+            ],
+            Next: 'Done',
+        },
+        Done: { Type: 'Succeed' },
+    },
+};
 
 const branchShapes: Record<string, (prefix: string) => AslDefinition> = {
     'a Map as its only state': (prefix) => ({
@@ -641,10 +676,24 @@ const buildForkChain = ({ branchCount, branchOf, length }: BuildForkChainParams)
     return { StartAt: 'Fork0', States: states };
 };
 
-const layoutOf = ({ definition, layout }: LayoutOfParams): { parsed: StateNode[]; result: LayoutResult } => {
+const layoutOf = ({ definition, layout, options }: LayoutOfParams): { parsed: StateNode[]; result: LayoutResult } => {
     const { edges, nodes } = parseAsl({ definition });
-    return { parsed: nodes, result: new DagreLayout({ layout }).calculate(nodes, edges) };
+    return { parsed: nodes, result: new DagreLayout({ layout, ...options }).calculate(nodes, edges) };
 };
+
+const isVerticalLayout = (layout: FlowLayout): boolean => layout === 'TB' || layout === 'BT';
+
+/** +1 when the flow runs towards larger coordinates (TB, LR), -1 when it runs back (BT, RL). */
+const flowSignOf = (layout: FlowLayout): number => (layout === 'BT' || layout === 'RL' ? -1 : 1);
+
+interface FlowOfPointParams {
+    layout: FlowLayout;
+    point: { x: number; y: number };
+}
+
+/** A point's coordinate along the flow axis, increasing downstream in every direction. */
+const flowOfPoint = ({ layout, point }: FlowOfPointParams): number =>
+    flowSignOf(layout) * (isVerticalLayout(layout) ? point.y : point.x);
 
 interface FindLaidOutNodeParams {
     id: string;
@@ -657,21 +706,25 @@ const findLaidOutNode = ({ id, result }: FindLaidOutNodeParams): StateNode => {
     return node;
 };
 
-/** Look up a laid-out node's span along the flow axis of `layout`. */
+/**
+ * Look up a laid-out node's span along the flow axis of `layout`, in flow order: in BT
+ * and RL the coordinate is negated, so `start` is always the upstream edge.
+ */
 const spanAlong = ({ layout, result }: SpanAlongParams) => {
     return (id: string): FlowSpan => {
         const node = findLaidOutNode({ id, result });
-        const centre = (layout === 'TB' ? node.y : node.x) ?? NaN;
-        const size = (layout === 'TB' ? node.height : node.width) ?? NaN;
+        const vertical = isVerticalLayout(layout);
+        const centre = flowSignOf(layout) * ((vertical ? node.y : node.x) ?? NaN);
+        const size = (vertical ? node.height : node.width) ?? NaN;
         return { centre, end: centre + size / 2, start: centre - size / 2 };
     };
 };
 
-/** Look up a laid-out node's size across the flow axis of `layout`: its width in TB, its height in LR. */
+/** Look up a laid-out node's size across the flow axis of `layout`: its width in TB/BT, its height in LR/RL. */
 const sizeAcross = ({ layout, result }: SpanAlongParams) => {
     return (id: string): number => {
         const node = findLaidOutNode({ id, result });
-        return (layout === 'TB' ? node.width : node.height) ?? NaN;
+        return (isVerticalLayout(layout) ? node.width : node.height) ?? NaN;
     };
 };
 
@@ -726,30 +779,7 @@ describe('Containers that start or end a branch', () => {
     });
 
     it('ranks the states around a Parallel nested two deep in the first state of a branch', () => {
-        const definition: AslDefinition = {
-            StartAt: 'Start',
-            States: {
-                Start: { Type: 'Pass', Next: 'Outer' },
-                Outer: {
-                    Type: 'Parallel',
-                    Branches: [
-                        {
-                            StartAt: 'Inner',
-                            States: {
-                                Inner: {
-                                    Type: 'Parallel',
-                                    Branches: [{ StartAt: 'Loop', States: { Loop: mapState({ prefix: 'Loop' }) } }],
-                                    End: true,
-                                },
-                            },
-                        },
-                    ],
-                    Next: 'Done',
-                },
-                Done: { Type: 'Succeed' },
-            },
-        };
-        const { parsed, result } = layoutOf({ definition, layout: 'TB' });
+        const { parsed, result } = layoutOf({ definition: nestedTwoDeep, layout: 'TB' });
         const span = spanAlong({ layout: 'TB', result });
 
         expect(span('LoopTask').start).toBeGreaterThan(span('Start').end);
@@ -771,15 +801,6 @@ describe('Containers that start or end a branch', () => {
 });
 
 describe('Parallel chains', () => {
-    const threePasses = (prefix: string): AslDefinition => ({
-        StartAt: `${prefix}P0`,
-        States: {
-            [`${prefix}P0`]: { Type: 'Pass', Next: `${prefix}P1` },
-            [`${prefix}P1`]: { Type: 'Pass', Next: `${prefix}P2` },
-            [`${prefix}P2`]: { Type: 'Pass', End: true },
-        },
-    });
-
     const onePassBranch = (id: string): AslDefinition => ({
         StartAt: id,
         States: { [id]: { Type: 'Pass', End: true } },
@@ -903,6 +924,297 @@ describe('Parallel chains', () => {
             expect(span(entry).start, entry).toBeGreaterThan(span('Short').end);
             expect(span(entry).start, entry).toBeGreaterThan(span('Long3').end);
         }
+    });
+});
+
+describe('Container boxes along the flow axis', () => {
+    interface ClearanceViolationsParams {
+        layout: FlowLayout;
+        result: LayoutResult;
+    }
+
+    interface FlowRect {
+        crossEnd: number;
+        crossStart: number;
+        first: number;
+        flowEnd: number;
+        flowStart: number;
+        id: string;
+        last: number;
+    }
+
+    /**
+     * Every container box that comes closer than CONTAINER_FLOW_CLEARANCE to a state or
+     * box before or after it, as `"earlier~later: gap"`. Only pairs that overlap across the
+     * flow axis and sit on different layers count: a neighbour on the same layer as part
+     * of a box can't be cleared by moving layers apart, so it is left out on purpose (#716).
+     */
+    const clearanceViolations = ({ layout, result }: ClearanceViolationsParams): string[] => {
+        const vertical = isVerticalLayout(layout);
+        const nodesById = new Map(result.nodes.map((node) => [node.id, node]));
+        const descendants = new Map<string, Set<string>>();
+        const descendantsOf = (id: string): Set<string> => {
+            const cached = descendants.get(id);
+            if (cached) return cached;
+            const found = new Set<string>();
+            descendants.set(id, found);
+            for (const childId of nodesById.get(id)?.children ?? []) {
+                found.add(childId);
+                for (const nested of descendantsOf(childId)) found.add(nested);
+            }
+            return found;
+        };
+        const centreOf = (node: StateNode): number =>
+            flowOfPoint({ layout, point: { x: node.x ?? 0, y: node.y ?? 0 } });
+        const rectOf = (node: StateNode, first: number, last: number): FlowRect => {
+            const centre = centreOf(node);
+            const halfFlow = ((vertical ? node.height : node.width) ?? 0) / 2;
+            const crossCentre = (vertical ? node.x : node.y) ?? 0;
+            const halfCross = ((vertical ? node.width : node.height) ?? 0) / 2;
+            return {
+                crossEnd: crossCentre + halfCross,
+                crossStart: crossCentre - halfCross,
+                first,
+                flowEnd: centre + halfFlow,
+                flowStart: centre - halfFlow,
+                id: node.id,
+                last,
+            };
+        };
+
+        const leafRects = result.nodes
+            .filter((node) => !isOpenContainer(node))
+            .map((node) => rectOf(node, centreOf(node), centreOf(node)));
+        const boxRects: FlowRect[] = [];
+        for (const container of result.nodes.filter((node) => isOpenContainer(node))) {
+            const leaves = [...descendantsOf(container.id)]
+                .map((id) => nodesById.get(id))
+                .filter((node): node is StateNode => node !== undefined && !isOpenContainer(node));
+            if (!leaves.some((node) => !isMarkerNode(node))) continue;
+            const centres = leaves.map(centreOf);
+            boxRects.push(rectOf(container, Math.min(...centres), Math.max(...centres)));
+        }
+
+        const violations = new Set<string>();
+        for (const box of boxRects) {
+            for (const other of [...leafRects, ...boxRects]) {
+                if (other.id === box.id || descendantsOf(box.id).has(other.id)) continue;
+                if (descendantsOf(other.id).has(box.id)) continue;
+                if (Math.min(box.crossEnd, other.crossEnd) - Math.max(box.crossStart, other.crossStart) <= 1e-6) continue;
+                const pair = other.last < box.first ? [other, box] : box.last < other.first ? [box, other] : undefined;
+                if (!pair) continue;
+                const [earlier, later] = pair;
+                const gap = later.flowStart - earlier.flowEnd;
+                if (gap < CONTAINER_FLOW_CLEARANCE - 1e-6) violations.add(`${earlier.id}~${later.id}: ${gap.toFixed(1)}`);
+            }
+        }
+        return [...violations];
+    };
+
+    interface GapParams {
+        earlier: string;
+        later: string;
+        span: (id: string) => FlowSpan;
+    }
+
+    const gap = ({ earlier, later, span }: GapParams): number => span(later).start - span(earlier).end;
+
+    const twoMapsInARow: AslDefinition = {
+        StartAt: 'A',
+        States: {
+            A: { Type: 'Pass', Next: 'M1' },
+            M1: mapState({ next: 'M2', prefix: 'M1' }),
+            M2: mapState({ next: 'B', prefix: 'M2' }),
+            B: { Type: 'Succeed' },
+        },
+    };
+
+    const forkPairs: [string, string][] = [
+        ['Fork0', 'Fork1'],
+        ['Fork1', 'Fork2'],
+        ['Fork2', 'Done'],
+    ];
+
+    const shapes: [string, AslDefinition, [string, string][]][] = [
+        [
+            'a Parallel chain whose branches are three Passes',
+            buildForkChain({ branchOf: threePasses, length: 3 }),
+            forkPairs,
+        ],
+        [
+            'a Parallel chain whose branches are a single Map',
+            buildForkChain({ branchOf: branchShapes['a Map as its only state'], length: 3 }),
+            forkPairs,
+        ],
+        [
+            'a Parallel nested two deep at both ends of a branch',
+            nestedTwoDeep,
+            [
+                ['Start', 'Outer'],
+                ['Start', 'Inner'],
+                ['Outer', 'Done'],
+                ['Inner', branchEndMarkerId('Outer', 0)],
+            ],
+        ],
+        [
+            'two Maps in a row',
+            twoMapsInARow,
+            [
+                ['A', 'M1'],
+                ['M1', 'M2'],
+                ['M2', 'B'],
+            ],
+        ],
+    ];
+
+    describe.each(['TB', 'LR', 'BT', 'RL'] as const)('%s', (layout) => {
+        it.each(shapes)('keeps the box of %s clear of the states before and after it', (_name, definition, pairs) => {
+            const { result } = layoutOf({ definition, layout });
+            const span = spanAlong({ layout, result });
+
+            for (const [earlier, later] of pairs) {
+                expect(gap({ earlier, later, span }), `${earlier} -> ${later}`).toBeGreaterThanOrEqual(
+                    CONTAINER_FLOW_CLEARANCE - 1e-6,
+                );
+            }
+        });
+    });
+
+    describe('adds only the space a boundary is missing', () => {
+        it.each(['TB', 'BT'] as const)('around a Parallel nested two deep in %s', (layout) => {
+            const { result } = layoutOf({ definition: nestedTwoDeep, layout });
+            const span = spanAlong({ layout, result });
+
+            expect(gap({ earlier: 'Start', later: 'Outer', span })).toBeCloseTo(10, 6);
+            expect(gap({ earlier: 'Outer', later: 'Done', span })).toBeCloseTo(10, 6);
+        });
+
+        it('in a Parallel chain whose branches are a single Map', () => {
+            const definition = buildForkChain({ branchOf: branchShapes['a Map as its only state'], length: 3 });
+            const { result } = layoutOf({ definition, layout: 'TB' });
+            const span = spanAlong({ layout: 'TB', result });
+
+            expect(gap({ earlier: 'Fork0', later: 'Fork1', span })).toBeCloseTo(10, 6);
+            expect(gap({ earlier: 'Fork2', later: 'Done', span })).toBeCloseTo(10, 6);
+        });
+
+        it('and nothing around a Parallel that already has the room', () => {
+            const definition: AslDefinition = {
+                StartAt: 'Lead',
+                States: {
+                    Lead: { Type: 'Pass', Next: 'Fork' },
+                    Fork: { Type: 'Parallel', Branches: [threePasses('B0'), threePasses('B1')], Next: 'Done' },
+                    Done: { Type: 'Succeed' },
+                },
+            };
+            const { result } = layoutOf({ definition, layout: 'TB' });
+            const span = spanAlong({ layout: 'TB', result });
+
+            expect(gap({ earlier: 'Lead', later: 'Fork', span })).toBeCloseTo(10, 6);
+            expect(gap({ earlier: 'Fork', later: 'Done', span })).toBeCloseTo(26, 6);
+        });
+    });
+
+    describe('with a rank separation below the clearance', () => {
+        const leadMapDone: AslDefinition = {
+            StartAt: 'Lead',
+            States: {
+                Lead: { Type: 'Pass', Next: 'Map' },
+                Map: mapState({ next: 'Done', prefix: 'Map' }),
+                Done: { Type: 'Succeed' },
+            },
+        };
+
+        it.each([
+            [20, 10],
+            [0, 0],
+        ])('at rankSeparation %d keeps a Map %d px clear', (rankSeparation, clearance) => {
+            const { result } = layoutOf({ definition: leadMapDone, layout: 'TB', options: { rankSeparation } });
+            const span = spanAlong({ layout: 'TB', result });
+
+            expect(gap({ earlier: 'Lead', later: 'Map', span })).toBeCloseTo(clearance, 6);
+            expect(gap({ earlier: 'Map', later: 'Done', span })).toBeCloseTo(clearance, 6);
+        });
+    });
+
+    const fixtureNames = readdirSync(join(__dirname, 'fixtures'))
+        .filter((file) => file.endsWith('.asl.json'))
+        .map((file) => file.slice(0, -'.asl.json'.length));
+
+    describe.each(['TB', 'LR', 'BT', 'RL'] as const)('every fixture in %s', (layout) => {
+        it.each(fixtureNames)('leaves the boxes of %s the clearance', (name) => {
+            const { result } = layoutOf({ definition: loadFixture(name), layout });
+            expect(clearanceViolations({ layout, result })).toEqual([]);
+        });
+    });
+
+    /** Labelled edges in every direction, some of them wholly before a box the layout moves. */
+    const bypass: AslDefinition = {
+        StartAt: 'Gate',
+        States: {
+            Gate: {
+                Type: 'Choice',
+                Choices: [{ Variable: '$.y', BooleanEquals: true, Next: 'Start' }],
+                Default: 'Start',
+            },
+            Start: {
+                Type: 'Choice',
+                Choices: [{ Variable: '$.skip', BooleanEquals: true, Next: 'Check' }],
+                Default: 'Outer',
+            },
+            Outer: { ...nestedTwoDeep.States.Outer, Next: 'Check' } as AslState,
+            Check: {
+                Type: 'Choice',
+                Choices: [{ Variable: '$.again', BooleanEquals: true, Next: 'Retry' }],
+                Default: 'Finish',
+            },
+            Retry: { Type: 'Pass', End: true },
+            Finish: { Type: 'Succeed' },
+        },
+    };
+
+    it.each(['TB', 'LR', 'BT', 'RL'] as const)('moves edge points and labels with the states in %s', (layout) => {
+        const { result } = layoutOf({ definition: bypass, layout });
+        const span = spanAlong({ layout, result });
+        const nodesById = new Map(result.nodes.map((node) => [node.id, node]));
+        const within = (flow: number, { end, start }: FlowSpan): boolean => flow >= start - 1e-6 && flow <= end + 1e-6;
+        let labels = 0;
+
+        for (const edge of result.edges) {
+            const from = nodesById.get(edge.from);
+            const to = nodesById.get(edge.to);
+            if (edge.visualOnly || edge.from === edge.to || !from || !to) continue;
+            if (isOpenContainer(from) || isOpenContainer(to)) continue;
+            const first = edge.points[0];
+            const last = edge.points[edge.points.length - 1];
+            expect(within(flowOfPoint({ layout, point: first }), span(edge.from)), `${edge.id} start`).toBe(true);
+            expect(within(flowOfPoint({ layout, point: last }), span(edge.to)), `${edge.id} end`).toBe(true);
+            if (edge.labelPosition && span(edge.to).start > span(edge.from).end) {
+                labels++;
+                const labelFlow = flowOfPoint({ layout, point: edge.labelPosition });
+                expect(labelFlow, `${edge.id} label`).toBeGreaterThanOrEqual(span(edge.from).end - 1e-6);
+                expect(labelFlow, `${edge.id} label`).toBeLessThanOrEqual(span(edge.to).start + 1e-6);
+            }
+        }
+        expect(labels).toBeGreaterThan(0);
+    });
+
+    describe.each(['BT', 'RL'] as const)('%s', (layout) => {
+        it.each([
+            ['nested-terminals', loadFixture('nested-terminals')],
+            ['jsonata-io', loadFixture('jsonata-io')],
+            ['a Parallel nested two deep', nestedTwoDeep],
+        ])('never moves a state of %s below the origin', (_name, definition) => {
+            const { result } = layoutOf({ definition, layout });
+            const belowOrigin = result.nodes
+                .filter((node) => !isOpenContainer(node))
+                .filter(
+                    (node) =>
+                        (node.x ?? 0) - (node.width ?? 0) / 2 < 0 || (node.y ?? 0) - (node.height ?? 0) / 2 < 0,
+                )
+                .map((node) => node.id);
+            expect(belowOrigin).toEqual([]);
+        });
     });
 });
 
