@@ -61,6 +61,11 @@ interface FlowRect {
     last: number;
 }
 
+interface RectOfParams {
+    layers: Pick<FlowRect, 'contentFirst' | 'contentLast' | 'first' | 'last'>;
+    node: StateNode;
+}
+
 interface ClearancePair {
     earlier: FlowRect;
     later: FlowRect;
@@ -78,6 +83,9 @@ interface ClearancePair {
  * gets the missing space just before the later one's first layer, less any space an
  * earlier cut already put between the two.
  *
+ * A container with no state inside it (only markers, or nothing laid out) is skipped:
+ * its box is not placed around anything.
+ *
  * @param params.clearance - Least gap, in px, a box should keep along the flow axis
  * @param params.containers - The container boxes, from the layout's bounds pass
  * @param params.layout - The layout direction
@@ -89,9 +97,6 @@ interface ClearancePair {
  * const cuts = planContainerClearance({ clearance: 10, containers, layout: 'TB', nodes });
  * // [{ amount: 20, at: 140 }] when a Map's box starts 10 px into the state before it
  * ```
- *
- * A container with no state inside it (only markers, or nothing laid out) is skipped:
- * its box is not placed around anything.
  */
 export function planContainerClearance(params: PlanContainerClearanceParams): FlowCut[] {
     const { clearance, containers, layout, nodes } = params;
@@ -116,7 +121,7 @@ export function planContainerClearance(params: PlanContainerClearanceParams): Fl
     for (const container of containers) descendantsOf(container.id);
 
     const centreFlow = (node: StateNode): number => signedFlowOf({ layout, point: centreOf({ node }) });
-    const rectOf = (node: StateNode, layers: Omit<FlowRect, 'crossEnd' | 'crossStart' | 'flowEnd' | 'flowStart' | 'id'>): FlowRect => {
+    const rectOf = ({ layers, node }: RectOfParams): FlowRect => {
         const centre = centreFlow(node);
         const cross = crossOf({ frame, point: centreOf({ node }) });
         const { halfCross, halfFlow } = halfExtents({ frame, node });
@@ -132,7 +137,7 @@ export function planContainerClearance(params: PlanContainerClearanceParams): Fl
 
     const rects = nodes.map((node) => {
         const centre = centreFlow(node);
-        return rectOf(node, { contentFirst: centre, contentLast: centre, first: centre, last: centre });
+        return rectOf({ layers: { contentFirst: centre, contentLast: centre, first: centre, last: centre }, node });
     });
     const boxRects: FlowRect[] = [];
     for (const container of containers) {
@@ -144,11 +149,14 @@ export function planContainerClearance(params: PlanContainerClearanceParams): Fl
         const layers = leaves.map(centreFlow);
         const contentLayers = content.map(centreFlow);
         boxRects.push(
-            rectOf(container, {
-                contentFirst: Math.min(...contentLayers),
-                contentLast: Math.max(...contentLayers),
-                first: Math.min(...layers),
-                last: Math.max(...layers),
+            rectOf({
+                layers: {
+                    contentFirst: Math.min(...contentLayers),
+                    contentLast: Math.max(...contentLayers),
+                    first: Math.min(...layers),
+                    last: Math.max(...layers),
+                },
+                node: container,
             }),
         );
     }
