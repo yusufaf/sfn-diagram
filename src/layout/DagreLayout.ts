@@ -4,6 +4,7 @@ import {
     CONTAINER_HEADER_HEIGHT,
     COLLAPSE_CONTROL_GAP,
     COLLAPSE_CONTROL_SIZE,
+    CONTAINER_FLOW_CLEARANCE,
     CONTAINER_HEADER_PADDING_X,
     CONTAINER_MAX_HEADER_WIDTH,
     CONTAINER_PADDING,
@@ -17,7 +18,15 @@ import {
     routeCatchLanes,
     selectLaneCatchEdges,
 } from './catchLanes';
+import {
+    planContainerClearance,
+    shiftEdgePoints,
+    shiftNodeAlongFlow,
+    shiftPointAlongFlow,
+    signedFlowOf,
+} from './containerClearance';
 import { measureEdgeLabel } from './edgeLabel';
+import { centreOf } from './orthogonalRoute';
 import { isMarkerNode, isOpenContainer } from '../graph';
 import { estimateTextWidth } from '../utils/textMeasure';
 import type {
@@ -465,7 +474,9 @@ export class DagreLayout {
         // When two or more states lead into a container with two or more entry states,
         // those edges meet at one hub node first (see planEntryHubs). An edge into such a
         // container that closes a loop is ranked reversed, from the entry states (or the
-        // hub) to its source (see findContainerBackEdges).
+        // hub) to its source (see findContainerBackEdges). dagre never sees a box's
+        // padding or header either, so after layout any space a box is missing before
+        // or after it is inserted along the flow axis (see planContainerClearance).
         const containerIds = new Set(
             nodes
                 .filter((node) => isOpenContainer(node))
@@ -640,7 +651,7 @@ export class DagreLayout {
         dagre.layout(graph);
 
         // Extract positioned nodes
-        const positionedNodes = layoutNodes.map((node) => {
+        const dagrePositionedNodes: StateNode[] = layoutNodes.map((node) => {
             const dagNode = graph.node(node.id);
             return {
                 ...node,
@@ -652,13 +663,37 @@ export class DagreLayout {
         });
 
         // Calculate bounding boxes for container nodes based on their children
+        const openContainers = nodes.filter((node) => isOpenContainer(node));
+        const dagreContainerNodes = this.calculateContainerBounds({
+            containers: openContainers,
+            positionedNodeIndex: new Map(dagrePositionedNodes.map((node) => [node.id, node])),
+        });
+
+        // dagre never saw the boxes, so insert whatever space a box is missing along the
+        // flow axis, then draw the boxes again around the moved states.
+        const layout = this.options.layout || 'TB';
+        const cuts = planContainerClearance({
+            clearance: Math.max(0, Math.min(CONTAINER_FLOW_CLEARANCE, rankSeparation)),
+            containers: dagreContainerNodes,
+            layout,
+            nodes: dagrePositionedNodes,
+        });
+        const preShiftFlowById = new Map(
+            cuts.length === 0
+                ? []
+                : dagrePositionedNodes.map((node) => [node.id, signedFlowOf({ layout, point: centreOf({ node }) })]),
+        );
+        const positionedNodes =
+            cuts.length === 0
+                ? dagrePositionedNodes
+                : dagrePositionedNodes.map((node) => shiftNodeAlongFlow({ cuts, layout, node }));
         const positionedNodeIndex = new Map(
             positionedNodes.map((node) => [node.id, node]),
         );
-        const containerNodes = this.calculateContainerBounds({
-            containers: nodes.filter((node) => isOpenContainer(node)),
-            positionedNodeIndex,
-        });
+        const containerNodes =
+            cuts.length === 0
+                ? dagreContainerNodes
+                : this.calculateContainerBounds({ containers: openContainers, positionedNodeIndex });
 
         // Combine all nodes
         const allPositionedNodes = [...positionedNodes, ...containerNodes];
@@ -719,9 +754,15 @@ export class DagreLayout {
             return {
                 ...edge,
                 ...(hasReservedLabel
-                    ? { labelPosition: { x: dagEdge.x, y: dagEdge.y } }
+                    ? { labelPosition: shiftPointAlongFlow({ cuts, layout, point: { x: dagEdge.x, y: dagEdge.y } }) }
                     : {}),
-                points: dagEdge?.points ?? [], // Array of {x, y} for routing
+                points: shiftEdgePoints({
+                    cuts,
+                    layout,
+                    points: dagEdge?.points ?? [],
+                    sourceFlow: preShiftFlowById.get(edge.from) ?? 0,
+                    targetFlow: preShiftFlowById.get(edge.to) ?? 0,
+                }),
             };
         });
 

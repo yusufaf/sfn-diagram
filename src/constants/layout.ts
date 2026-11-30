@@ -36,6 +36,18 @@ export const CONTAINER_PADDING = 40;
 export const CONTAINER_HEADER_HEIGHT = 50;
 
 /**
+ * Least space, along the flow axis, between a container's box and a state or box
+ * before or after it that it does not contain.
+ *
+ * dagre never sees a box's padding or header, so after layout the layout inserts any
+ * space a boundary is missing (see `planContainerClearance`). Ten pixels is the gap
+ * a single container already gets above it at the default rank separation
+ * (50 - {@link CONTAINER_PADDING}), so layouts that have that room today don't move.
+ * The layout caps it at `rankSeparation`, so a tighter setting is honoured.
+ */
+export const CONTAINER_FLOW_CLEARANCE = 10;
+
+/**
  * True when a container's header band belongs at the *bottom* of its box instead
  * of the top - only for `BT`, where the container's own flow enters from the
  * bottom. `DagreLayout` (which reserves the extra room for the band) and
