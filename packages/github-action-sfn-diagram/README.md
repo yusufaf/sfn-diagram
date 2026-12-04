@@ -11,7 +11,7 @@ Built on [`sfn-diagram`](https://www.npmjs.com/package/sfn-diagram) (`generateMe
 name: Step Functions Preview
 on:
   pull_request:
-    paths: ['**/*.asl.json', '**/*.asl']
+    paths: ['**/*.asl.json', '**/*.asl.yaml', '**/*.asl.yml', '**/*.asl']
 
 permissions:
   contents: read
@@ -38,7 +38,7 @@ No checkout step needed — the action reads file contents through the GitHub AP
 | Input | Default | Description |
 | --- | --- | --- |
 | `github-token` | `${{ github.token }}` | Token used to post/update the PR comment |
-| `asl-glob` | `**/*.asl.json,**/*.asl` | Comma-separated glob patterns matching ASL files |
+| `asl-glob` | `**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl` | Comma-separated glob patterns matching ASL files. `.yaml`/`.yml` files are read as YAML, others as JSON |
 | `comment-tag` | `sfn-diagram-preview` | Marker used to find and update an existing comment |
 | `hide-catch` | `false` | Drop error-handler (Catch) branches from the rendered diagrams. Applies to new/deleted-file diagrams only; a modified file's diff diagram is unaffected |
 | `theme` | `light` | Colour theme driving the Mermaid `classDef` styling: `light` or `dark` |
