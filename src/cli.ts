@@ -432,7 +432,8 @@ A flag overrides the block.
 
 Options:
   --asl-glob <patterns>             Comma-separated globs matching ASL files
-                                     (default: **/*.asl.json,**/*.asl)
+                                     (default: **/*.asl.json,**/*.asl.yaml,
+                                     **/*.asl.yml,**/*.asl)
   --comment-tag <tag>                Marker used to find/update this run's note
                                      on later pushes (default: sfn-diagram-preview)
   --theme <light|dark|auto>          Theme for the diagrams (default: light)
@@ -1867,7 +1868,7 @@ export function parseCommentGitlabArgs(argv: string[]): CommentGitlabArgs {
     }
 
     const args: CommentGitlabArgs = {
-        aslGlob: values['asl-glob'] ?? '**/*.asl.json,**/*.asl',
+        aslGlob: values['asl-glob'] ?? '**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl',
         catchHandling: sawHideCatch ? 'hide' : sawShowCatch ? 'show' : null,
         collapse: sawNoCollapse
             ? false

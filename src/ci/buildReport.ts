@@ -6,6 +6,7 @@
  * assembles into a comment body and posts however that platform requires.
  */
 import { minimatch } from 'minimatch';
+import { parse as parseYaml } from 'yaml';
 import { generateMermaid } from '../index';
 import { generateMermaidDiff } from '../diff';
 import { generateMermaidExecution } from '../execution';
@@ -41,6 +42,47 @@ export function isAslDefinition(obj: unknown): obj is AslDefinition {
 export function parseAslJson(content: string): AslDefinition | null {
     try {
         const parsed: unknown = JSON.parse(stripBom(content));
+        return isAslDefinition(parsed) ? parsed : null;
+    } catch {
+        return null;
+    }
+}
+
+/** Parameters for {@link parseAslFile}. */
+export interface ParseAslFileParams {
+    /** Raw file content. */
+    content: string;
+    /** The file's path or name. A `.yaml` or `.yml` extension selects the YAML parser. */
+    path: string;
+}
+
+/**
+ * Parses an ASL file's content into an `AslDefinition`, or `null` if it isn't one.
+ * The parser is chosen by extension: `.yaml` and `.yml` files (such as
+ * `order.asl.yaml`) are read as YAML, and anything else as JSON through
+ * {@link parseAslJson}. A leading byte order mark is ignored either way.
+ *
+ * YAML is parsed with the `yaml` package's defaults: YAML 1.2 core schema (so
+ * timestamps stay strings), duplicate keys rejected, and at most 100 alias
+ * expansions. A syntax error returns `null` rather than a partial document.
+ *
+ * @param params - The file content and its path.
+ * @returns The parsed definition, or `null` when the content is not valid JSON/YAML
+ *   or has no string `StartAt` and `States` object.
+ * @example
+ * parseAslFile({
+ *     content: 'StartAt: Done\nStates:\n  Done: { Type: Succeed }\n',
+ *     path: 'order.asl.yaml',
+ * });
+ * // { StartAt: 'Done', States: { Done: { Type: 'Succeed' } } }
+ */
+export function parseAslFile(params: ParseAslFileParams): AslDefinition | null {
+    const { content, path } = params;
+    if (!/\.ya?ml$/i.test(path)) {
+        return parseAslJson(content);
+    }
+    try {
+        const parsed: unknown = parseYaml(stripBom(content), { logLevel: 'error' });
         return isAslDefinition(parsed) ? parsed : null;
     } catch {
         return null;
