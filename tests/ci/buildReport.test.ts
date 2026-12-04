@@ -9,6 +9,7 @@ import {
     LINT_ERROR_DIAGRAM_NOTE,
     isAslDefinition,
     matchesPatterns,
+    parseAslFile,
     parseAslJson,
     renderAslFileSection,
     renderExecutionOverlaySection,
@@ -112,6 +113,64 @@ describe('parseAslJson', () => {
 
     it('returns null for well-formed JSON that is not ASL', () => {
         expect(parseAslJson(JSON.stringify({ hello: 'world' }))).toBeNull();
+    });
+});
+
+describe('parseAslFile', () => {
+    const yaml = [
+        'StartAt: ValidateOrder',
+        'States:',
+        '  ValidateOrder: { Type: Pass, Next: CheckStock }',
+    ].join('\n');
+
+    it('reads a .asl.yaml file as YAML', () => {
+        expect(parseAslFile({ content: yaml, path: 'flows/order.asl.yaml' })).toEqual({
+            StartAt: 'ValidateOrder',
+            States: { ValidateOrder: { Type: 'Pass', Next: 'CheckStock' } },
+        });
+    });
+
+    it('reads .yml and an upper-case extension as YAML', () => {
+        expect(parseAslFile({ content: yaml, path: 'order.asl.yml' })).not.toBeNull();
+        expect(parseAslFile({ content: yaml, path: 'ORDER.ASL.YAML' })).not.toBeNull();
+    });
+
+    it('ignores a leading byte order mark in YAML', () => {
+        const bom = String.fromCharCode(0xfeff);
+        expect(parseAslFile({ content: bom + yaml, path: 'order.asl.yaml' })).not.toBeNull();
+    });
+
+    it('reads any other extension as JSON only', () => {
+        expect(parseAslFile({ content: JSON.stringify(beforeAsl), path: 'order.asl' })).toEqual(beforeAsl);
+        expect(parseAslFile({ content: yaml, path: 'order.asl.json' })).toBeNull();
+    });
+
+    it('returns null for invalid YAML instead of a partial document', () => {
+        expect(parseAslFile({ content: 'StartAt: A\nStates: {', path: 'order.asl.yaml' })).toBeNull();
+    });
+
+    it('returns null for duplicate keys', () => {
+        const duplicated = 'StartAt: A\nStartAt: B\nStates:\n  A: { Type: Succeed }\n';
+        expect(parseAslFile({ content: duplicated, path: 'order.asl.yaml' })).toBeNull();
+    });
+
+    it('returns null for well-formed YAML that is not ASL', () => {
+        expect(parseAslFile({ content: 'hello: world\n', path: 'order.asl.yaml' })).toBeNull();
+    });
+
+    it('keeps timestamp-looking values as strings', () => {
+        const content = [
+            'StartAt: Check',
+            'States:',
+            '  Check:',
+            '    Type: Choice',
+            '    Choices:',
+            '      - { Variable: $.at, TimestampEquals: 2026-01-01T00:00:00Z, Next: Done }',
+            '  Done: { Type: Succeed }',
+        ].join('\n');
+        const parsed = parseAslFile({ content, path: 'order.asl.yaml' });
+        const check = parsed?.States.Check as { Choices: { TimestampEquals: unknown }[] };
+        expect(check.Choices[0].TimestampEquals).toBe('2026-01-01T00:00:00Z');
     });
 });
 

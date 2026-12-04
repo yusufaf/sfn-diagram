@@ -400,6 +400,95 @@ describe('runGitlabComment (integration, real git repo)', { timeout: 30_000 }, (
         expect(posted.body).toContain('```mermaid');
     });
 
+    it('diffs a modified .asl.yaml file', async () => {
+        const yamlAsl = (next: string) =>
+            [
+                'StartAt: A',
+                'States:',
+                `  A: { Type: Pass, Next: ${next} }`,
+                `  ${next}: { Type: Succeed }`,
+            ].join('\n');
+        writeFileSync(join(repo, 'order.asl.yaml'), yamlAsl('B'));
+        git(repo, 'add', '.');
+        git(repo, 'commit', '-q', '-m', 'base');
+        const baseSha = git(repo, 'rev-parse', 'HEAD').trim();
+        writeFileSync(join(repo, 'order.asl.yaml'), yamlAsl('C'));
+        git(repo, 'add', '.');
+        git(repo, 'commit', '-q', '-m', 'head');
+
+        const { calls, fetchImpl } = makeFetchStub([]);
+        const result = await runGitlabComment({
+            ...baseParams,
+            aslGlob: '**/*.asl.yaml',
+            cwd: repo,
+            env: {
+                CI_API_V4_URL: 'https://gitlab.example.com/api/v4',
+                CI_MERGE_REQUEST_DIFF_BASE_SHA: baseSha,
+                CI_MERGE_REQUEST_IID: '7',
+                CI_MERGE_REQUEST_PROJECT_ID: '42',
+                GITLAB_TOKEN: 'tok',
+            },
+            fetchImpl,
+            outputDir,
+        });
+
+        expect(result.exitCode).toBe(0);
+        const postCall = calls.find((call) => call.init?.method === 'POST');
+        const posted = JSON.parse(postCall!.init!.body as string) as { body: string };
+        expect(posted.body).toContain('order.asl.yaml');
+        expect(posted.body).toContain('➕ Added | `C`');
+        expect(posted.body).toContain('❌ Removed | `B`');
+    });
+
+    it('reads each side of a .asl.yaml to .asl.json rename with its own parser', async () => {
+        // JSON plus one YAML comment: valid YAML, invalid JSON. Reading the base side
+        // by the new .json name would fail, and the diff would lose its removed state.
+        const lines = (last: string, comment: boolean) => [
+            '{"StartAt": "S1",',
+            ' "States": {',
+            '  "S1": {"Type": "Pass", "Next": "S2"},',
+            '  "S2": {"Type": "Pass", "Next": "S3"},',
+            '  "S3": {"Type": "Pass", "Next": "S4"},',
+            '  "S4": {"Type": "Pass", "Next": "S5"},',
+            '  "S5": {"Type": "Pass", "Next": "S6"},',
+            `  "S6": {"Type": "Pass", "Next": "${last}"},`,
+            ...(comment ? ['  # the final state'] : []),
+            `  "${last}": {"Type": "Succeed"}`,
+            ' }',
+            '}',
+        ].join('\n');
+        writeFileSync(join(repo, 'order.asl.yaml'), lines('B', true));
+        git(repo, 'add', '.');
+        git(repo, 'commit', '-q', '-m', 'base');
+        const baseSha = git(repo, 'rev-parse', 'HEAD').trim();
+        git(repo, 'mv', 'order.asl.yaml', 'order.asl.json');
+        writeFileSync(join(repo, 'order.asl.json'), lines('C', false));
+        git(repo, 'add', '.');
+        git(repo, 'commit', '-q', '-m', 'head');
+
+        const { calls, fetchImpl } = makeFetchStub([]);
+        const result = await runGitlabComment({
+            ...baseParams,
+            aslGlob: '**/*.asl.json,**/*.asl.yaml',
+            cwd: repo,
+            env: {
+                CI_API_V4_URL: 'https://gitlab.example.com/api/v4',
+                CI_MERGE_REQUEST_DIFF_BASE_SHA: baseSha,
+                CI_MERGE_REQUEST_IID: '7',
+                CI_MERGE_REQUEST_PROJECT_ID: '42',
+                GITLAB_TOKEN: 'tok',
+            },
+            fetchImpl,
+            outputDir,
+        });
+
+        expect(result.exitCode).toBe(0);
+        const postCall = calls.find((call) => call.init?.method === 'POST');
+        const posted = JSON.parse(postCall!.init!.body as string) as { body: string };
+        expect(posted.body).toContain('➕ Added | `C`');
+        expect(posted.body).toContain('❌ Removed | `B`');
+    });
+
     it('passes theme through to the inline Mermaid of a plain section', async () => {
         git(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
         const baseSha = git(repo, 'rev-parse', 'HEAD').trim();

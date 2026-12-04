@@ -24,7 +24,7 @@ import {
     assembleCommentBody,
     buildAslFileSection,
     buildExecutionOverlaySection,
-    parseAslJson,
+    parseAslFile,
     renderAslFileSection,
     renderExecutionOverlaySection,
 } from './buildReport';
@@ -307,8 +307,12 @@ export async function runGitlabComment(
                 ? null
                 : readWorkingTreeFile({ cwd, path: file.filename });
 
-        const beforeAsl = beforeContent ? parseAslJson(beforeContent) : null;
-        const afterAsl = afterContent ? parseAslJson(afterContent) : null;
+        const beforeAsl = beforeContent
+            ? parseAslFile({ content: beforeContent, path: file.basePath })
+            : null;
+        const afterAsl = afterContent
+            ? parseAslFile({ content: afterContent, path: file.filename })
+            : null;
 
         if (!beforeAsl && !afterAsl) {
             log(

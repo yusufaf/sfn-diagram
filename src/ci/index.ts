@@ -23,7 +23,7 @@
  * import { runGitlabComment } from 'sfn-diagram/ci';
  *
  * const { exitCode, logs } = await runGitlabComment({
- *   aslGlob: '**\/*.asl.json,**\/*.asl',
+ *   aslGlob: '**\/*.asl.json,**\/*.asl.yaml,**\/*.asl.yml,**\/*.asl',
  *   commentTag: 'sfn-diagram-preview',
  *   executionMode: 'off',
  *   outputDir: 'sfn-diagram-artifacts',
@@ -37,6 +37,7 @@ export {
     buildAslFileSection,
     buildExecutionOverlaySection,
     buildLintSection,
+    DEFAULT_ASL_GLOB,
     DEFAULT_DIAGRAM_OMISSION_NOTE,
     DEFAULT_EXECUTION_DIAGRAM_OMISSION_NOTE,
     DEFAULT_REPORT_FOOTER,
@@ -45,6 +46,7 @@ export {
     LINT_ERROR_DIAGRAM_NOTE,
     isAslDefinition,
     matchesPatterns,
+    parseAslFile,
     parseAslJson,
     renderAslFileSection,
     renderExecutionOverlaySection,
@@ -58,6 +60,7 @@ export type {
     BuildExecutionOverlaySectionResult,
     ExecutionOverlaySection,
     OverlayCandidate,
+    ParseAslFileParams,
     RenderAslFileSectionOptions,
     RenderExecutionOverlaySectionOptions,
 } from './buildReport';

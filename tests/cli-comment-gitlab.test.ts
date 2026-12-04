@@ -21,7 +21,7 @@ describe('parseCommentGitlabArgs', () => {
     it('applies sensible defaults', () => {
         const args = parseCommentGitlabArgs([]);
         expect(args).toMatchObject({
-            aslGlob: '**/*.asl.json,**/*.asl',
+            aslGlob: '**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl',
             commentTag: 'sfn-diagram-preview',
             catchHandling: null,
             collapse: null,
