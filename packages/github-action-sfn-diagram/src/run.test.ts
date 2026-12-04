@@ -128,10 +128,11 @@ function makeLargeAsl(stateCount: number): AslDefinition {
     return { StartAt: stateNames[0], States: states }
 }
 
-const encode = (asl: AslDefinition): string =>
-    Buffer.from(JSON.stringify(asl)).toString('base64')
+/** A definition is served as JSON; a string is served verbatim, such as YAML text. */
+const encode = (asl: AslDefinition | string): string =>
+    Buffer.from(typeof asl === 'string' ? asl : JSON.stringify(asl)).toString('base64')
 
-const fileResponse = (asl: AslDefinition) => ({
+const fileResponse = (asl: AslDefinition | string) => ({
     data: { type: 'file', content: encode(asl) },
 })
 
@@ -141,7 +142,7 @@ interface OctokitStubParams {
     /** Existing PR comments returned by listComments. */
     existingComments?: { body: string; id: number }[]
     /** ASL served for one path at one ref, keyed `${sha}:${path}`. Checked before contentByRef. */
-    contentByRefAndPath?: Record<string, AslDefinition>
+    contentByRefAndPath?: Record<string, AslDefinition | string>
     /** Files returned by pulls.listFiles. */
     files?: { filename: string; previous_filename?: string; status: string }[]
 }
@@ -392,6 +393,49 @@ describe('run', () => {
         expect(body).not.toContain('**New file**')
         expect(body).toContain('✅ No changes')
         expect(body).not.toContain('diffAdded')
+    })
+
+    it('diffs a modified .asl.yaml file matched by the default globs', async () => {
+        setPullRequest()
+        const yamlAsl = (next: string) =>
+            ['StartAt: A', 'States:', `  A: { Type: Pass, Next: ${next} }`, `  ${next}: { Type: Succeed }`].join('\n')
+        const stub = makeOctokit({
+            contentByRefAndPath: {
+                [`${BASE_SHA}:flows/order.asl.yaml`]: yamlAsl('B'),
+                [`${HEAD_SHA}:flows/order.asl.yaml`]: yamlAsl('C'),
+            },
+            files: [{ filename: 'flows/order.asl.yaml', status: 'modified' }],
+        })
+        useOctokit(stub)
+
+        await run()
+
+        const body = createdBody(stub)
+        expect(body).toContain('➕ Added | `C`')
+        expect(body).toContain('❌ Removed | `B`')
+    })
+
+    it('reads each side of a .asl.yaml to .asl.json rename with its own parser', async () => {
+        setPullRequest()
+        const yaml = ['StartAt: A', 'States:', '  A: { Type: Pass, Next: B }', '  B: { Type: Succeed }'].join('\n')
+        const json = { StartAt: 'A', States: { A: { Type: 'Pass', Next: 'C' }, C: { Type: 'Succeed' } } }
+        const stub = makeOctokit({
+            contentByRefAndPath: {
+                [`${BASE_SHA}:flows/order.asl.yaml`]: yaml,
+                [`${HEAD_SHA}:flows/order.asl.json`]: json as AslDefinition,
+            },
+            files: [
+                { filename: 'flows/order.asl.json', previous_filename: 'flows/order.asl.yaml', status: 'renamed' },
+            ],
+        })
+        useOctokit(stub)
+
+        await run()
+
+        const body = createdBody(stub)
+        expect(body).not.toContain('**New file**')
+        expect(body).toContain('➕ Added | `C`')
+        expect(body).toContain('❌ Removed | `B`')
     })
 
     it('reads the base of a modified file at its own path', async () => {

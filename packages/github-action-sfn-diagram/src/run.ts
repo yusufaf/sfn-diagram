@@ -4,9 +4,11 @@ import {
     assembleCommentBody,
     buildAslFileSection,
     buildExecutionOverlaySection,
+    DEFAULT_ASL_GLOB,
     formatStateList,
     isAslDefinition,
     matchesPatterns,
+    parseAslFile,
     parseAslJson,
     renderAslFileSection,
     renderExecutionOverlaySection,
@@ -365,7 +367,7 @@ function setActionOutputs(params: SetActionOutputsParams): void {
 
 export async function run(): Promise<void> {
     const token = core.getInput('github-token', { required: true })
-    const aslGlobRaw = core.getInput('asl-glob') || '**/*.asl.json,**/*.asl'
+    const aslGlobRaw = core.getInput('asl-glob') || DEFAULT_ASL_GLOB
     const commentTag = core.getInput('comment-tag') || 'sfn-diagram-preview'
 
     const executionModeRaw = (core.getInput('execution-mode') || 'off').trim()
@@ -442,8 +444,12 @@ export async function run(): Promise<void> {
                 ? null
                 : await getFileAtRef({ octokit, owner, path: filename, ref: headSha, repo })
 
-        const beforeAsl: AslDefinition | null = beforeContent ? parseAslJson(beforeContent) : null
-        const afterAsl: AslDefinition | null = afterContent ? parseAslJson(afterContent) : null
+        const beforeAsl: AslDefinition | null = beforeContent
+            ? parseAslFile({ content: beforeContent, path: basePath })
+            : null
+        const afterAsl: AslDefinition | null = afterContent
+            ? parseAslFile({ content: afterContent, path: filename })
+            : null
 
         if (!beforeAsl && !afterAsl) {
             core.info(`Skipping ${filename}: not a valid ASL definition`)

@@ -79529,6 +79529,16 @@ function parseAslJson(content) {
     return null;
   }
 }
+function parseAslFile(params) {
+  const { content, path: path2 } = params;
+  if (!/\.ya?ml$/i.test(path2)) return parseAslJson(content);
+  try {
+    const parsed = (0, import_yaml.parse)(stripBom(content), { logLevel: "error" });
+    return isAslDefinition(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
 function matchesPatterns(filepath, patterns) {
   return patterns.some((pattern) => minimatch(filepath, pattern, { matchBase: true }));
 }
@@ -79753,6 +79763,7 @@ ${section.mermaidCode}
 </details>
 `;
 }
+var DEFAULT_ASL_GLOB = "**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl";
 var DEFAULT_REPORT_HEADING = "## \u{1F500} Step Functions Diagram Changes";
 var DEFAULT_REPORT_FOOTER = "*Diagrams by [sfn-diagram](https://sfn.yusufaf.dev) \u2014 [try the playground](https://sfn.yusufaf.dev/playground/) \xB7 [source](https://github.com/yusufaf/sfn-diagram)*";
 function assembleCommentBody(params) {
@@ -79996,7 +80007,7 @@ function setActionOutputs(params) {
 }
 async function run() {
   const token = getInput("github-token", { required: true });
-  const aslGlobRaw = getInput("asl-glob") || "**/*.asl.json,**/*.asl";
+  const aslGlobRaw = getInput("asl-glob") || DEFAULT_ASL_GLOB;
   const commentTag = getInput("comment-tag") || "sfn-diagram-preview";
   const executionModeRaw = (getInput("execution-mode") || "off").trim();
   const stateMachineArn = getInput("state-machine-arn").trim();
@@ -80043,8 +80054,8 @@ async function run() {
     const basePath = status === "renamed" && file.previous_filename || filename;
     const beforeContent = status === "added" ? null : await getFileAtRef({ octokit, owner, path: basePath, ref: baseSha, repo });
     const afterContent = status === "removed" ? null : await getFileAtRef({ octokit, owner, path: filename, ref: headSha, repo });
-    const beforeAsl = beforeContent ? parseAslJson(beforeContent) : null;
-    const afterAsl = afterContent ? parseAslJson(afterContent) : null;
+    const beforeAsl = beforeContent ? parseAslFile({ content: beforeContent, path: basePath }) : null;
+    const afterAsl = afterContent ? parseAslFile({ content: afterContent, path: filename }) : null;
     if (!beforeAsl && !afterAsl) {
       info(`Skipping ${filename}: not a valid ASL definition`);
       continue;

@@ -18,7 +18,7 @@ inputs:
   asl-glob:
     description: 'Comma-separated glob patterns to match ASL definition files'
     required: false
-    default: '**/*.asl.json,**/*.asl'
+    default: '**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl'
   comment-tag:
     description: 'Unique tag used to find and update an existing PR comment'
     required: false
