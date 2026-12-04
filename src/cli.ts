@@ -49,6 +49,7 @@ import { createTemplateFileReader } from './cliTemplateFiles';
 import type { RenderErrorResponse, RenderLintResponse } from './cliRender';
 import { runServe } from './cliServe';
 import type { ParseServeQueryParams, ServeQueryResult } from './cliServe';
+import { DEFAULT_ASL_GLOB } from './ci/buildReport';
 import { runGitlabComment } from './ci/gitlab';
 import type { ExecutionMode } from './ci/execution';
 import { renameSync, rmSync } from 'node:fs';
@@ -1868,7 +1869,7 @@ export function parseCommentGitlabArgs(argv: string[]): CommentGitlabArgs {
     }
 
     const args: CommentGitlabArgs = {
-        aslGlob: values['asl-glob'] ?? '**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl',
+        aslGlob: values['asl-glob'] ?? DEFAULT_ASL_GLOB,
         catchHandling: sawHideCatch ? 'hide' : sawShowCatch ? 'show' : null,
         collapse: sawNoCollapse
             ? false

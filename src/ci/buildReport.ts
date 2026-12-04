@@ -483,6 +483,14 @@ export function renderExecutionOverlaySection(
     );
 }
 
+/**
+ * Comma-separated globs a CI integration matches ASL files with unless told otherwise:
+ * JSON (`.asl.json`, bare `.asl`) and YAML (`.asl.yaml`, `.asl.yml`). Pair it with
+ * {@link parseAslFile}, which reads each match with the parser its extension implies.
+ */
+export const DEFAULT_ASL_GLOB: string =
+    '**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl';
+
 export const DEFAULT_REPORT_HEADING: string =
     '## 🔀 Step Functions Diagram Changes';
 
