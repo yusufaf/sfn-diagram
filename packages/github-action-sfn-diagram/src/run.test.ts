@@ -415,6 +415,29 @@ describe('run', () => {
         expect(body).toContain('❌ Removed | `B`')
     })
 
+    it('reads each side of a .asl.yaml to .asl.json rename with its own parser', async () => {
+        setPullRequest()
+        const yaml = ['StartAt: A', 'States:', '  A: { Type: Pass, Next: B }', '  B: { Type: Succeed }'].join('\n')
+        const json = { StartAt: 'A', States: { A: { Type: 'Pass', Next: 'C' }, C: { Type: 'Succeed' } } }
+        const stub = makeOctokit({
+            contentByRefAndPath: {
+                [`${BASE_SHA}:flows/order.asl.yaml`]: yaml,
+                [`${HEAD_SHA}:flows/order.asl.json`]: json as AslDefinition,
+            },
+            files: [
+                { filename: 'flows/order.asl.json', previous_filename: 'flows/order.asl.yaml', status: 'renamed' },
+            ],
+        })
+        useOctokit(stub)
+
+        await run()
+
+        const body = createdBody(stub)
+        expect(body).not.toContain('**New file**')
+        expect(body).toContain('➕ Added | `C`')
+        expect(body).toContain('❌ Removed | `B`')
+    })
+
     it('reads the base of a modified file at its own path', async () => {
         setPullRequest()
         const stub = makeOctokit({
