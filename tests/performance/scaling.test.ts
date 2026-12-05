@@ -5,6 +5,7 @@ import { computeCollapsePlan } from '../../src/graph';
 import { applySubstitutions, resolveIntrinsics } from '../../src/cfn/intrinsics';
 import { evaluateHclLiteral } from '../../src/terraform/hclExpression';
 import { tokenizeHcl } from '../../src/terraform/hclLexer';
+import { quoteBarePlaceholders } from '../../src/utils/barePlaceholders';
 import type { AslDefinition, AslState } from '../../src';
 import {
     buildChoiceFanInChain,
@@ -405,6 +406,28 @@ describe('Fn::Sub substitution scaling', () => {
 
         expect(large / small).toBeLessThan(8);
     });
+});
+
+describe('bare placeholder quoting scaling', () => {
+    // ASL files are untrusted input to the Action and `comment gitlab`. When strict JSON
+    // parsing fails, every bare `${` is checked for a placeholder name; looking ahead for
+    // the closing brace from each one rescanned to the end of the text and was quadratic.
+    // 4x the input costs ~4x when linear and ~16x when quadratic; 8 sits clear of both.
+    for (const [label, unit] of [
+        ['repeated "${"', '${'],
+        ['repeated "${name"', '${Name'],
+    ] as const) {
+        test(`a definition of ${label} is quoted in linear time`, () => {
+            const time = (repeats: number) =>
+                minTimeMs({ fn: () => quoteBarePlaceholders(unit.repeat(repeats) + '}') });
+            time(8000);
+
+            const small = Math.max(time(8000), 0.5);
+            const large = time(32000);
+
+            expect(large / small).toBeLessThan(8);
+        });
+    }
 });
 
 describe('Terraform scanning', () => {

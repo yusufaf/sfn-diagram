@@ -76585,7 +76585,7 @@ var BYTE_ORDER_MARK = 65279;
 function stripBom(text) {
   return text.charCodeAt(0) === BYTE_ORDER_MARK ? text.slice(1) : text;
 }
-var PLACEHOLDER_NAME = /^[\w:.-]+$/;
+var PLACEHOLDER_NAME_CHAR = /[\w:.-]/;
 function quoteBarePlaceholders(text) {
   let out = "";
   let inString = false;
@@ -76610,11 +76610,11 @@ function quoteBarePlaceholders(text) {
       continue;
     }
     if (char === "$" && text[index + 1] === "{") {
-      const close = text.indexOf("}", index + 2);
-      const name = close === -1 ? "" : text.slice(index + 2, close);
-      if (PLACEHOLDER_NAME.test(name)) {
-        out += JSON.stringify(text.slice(index, close + 1));
-        index = close + 1;
+      let end2 = index + 2;
+      while (end2 < text.length && PLACEHOLDER_NAME_CHAR.test(text[end2])) end2 += 1;
+      if (end2 > index + 2 && text[end2] === "}") {
+        out += JSON.stringify(text.slice(index, end2 + 1));
+        index = end2 + 1;
         continue;
       }
     }
