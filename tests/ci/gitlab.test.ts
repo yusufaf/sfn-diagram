@@ -519,6 +519,37 @@ describe('runGitlabComment (integration, real git repo)', { timeout: 30_000 }, (
         expect(posted.body).toContain('✅ No changes');
     });
 
+    it('says where a file renamed out of the globs went, not that it was deleted (#522)', async () => {
+        writeFileSync(join(repo, 'order.asl.json'), simpleAsl('A'));
+        git(repo, 'add', '.');
+        git(repo, 'commit', '-q', '-m', 'base');
+        const baseSha = git(repo, 'rev-parse', 'HEAD').trim();
+        git(repo, 'mv', 'order.asl.json', 'order.json');
+        git(repo, 'commit', '-q', '-m', 'head');
+
+        const { calls, fetchImpl } = makeFetchStub([]);
+        const result = await runGitlabComment({
+            ...baseParams,
+            cwd: repo,
+            env: {
+                CI_API_V4_URL: 'https://gitlab.example.com/api/v4',
+                CI_MERGE_REQUEST_DIFF_BASE_SHA: baseSha,
+                CI_MERGE_REQUEST_IID: '7',
+                CI_MERGE_REQUEST_PROJECT_ID: '42',
+                GITLAB_TOKEN: 'tok',
+            },
+            fetchImpl,
+            outputDir,
+        });
+
+        expect(result.exitCode).toBe(0);
+        const postCall = calls.find((call) => call.init?.method === 'POST');
+        const posted = JSON.parse(postCall!.init!.body as string) as { body: string };
+        expect(posted.body).toContain('### `order.asl.json` → `order.json`');
+        expect(posted.body).toContain('Renamed to a path the ASL globs do not match');
+        expect(posted.body).not.toContain('File deleted');
+    });
+
     it('passes theme through to the inline Mermaid of a plain section', async () => {
         git(repo, 'commit', '-q', '--allow-empty', '-m', 'base');
         const baseSha = git(repo, 'rev-parse', 'HEAD').trim();

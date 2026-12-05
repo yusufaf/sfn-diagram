@@ -79576,9 +79576,10 @@ function buildAslFileSection(change, options = {}) {
   const { afterAsl, beforeAsl, filename } = change;
   if (!afterAsl && !beforeAsl) return null;
   if (!afterAsl && beforeAsl) {
+    const callout = change.previousFilename !== void 0 && change.previousFilename !== filename ? "> \u26A0\uFE0F **Renamed to a path the ASL globs do not match**, so it is no longer drawn" : "> \u26A0\uFE0F **File deleted**";
     const deletedHeader = `${fileHeading(change)}
 
-> \u26A0\uFE0F **File deleted**
+${callout}
 
 `;
     if (hasLintErrors(lintAsl({ definition: beforeAsl }))) return {

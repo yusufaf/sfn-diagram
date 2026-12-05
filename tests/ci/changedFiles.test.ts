@@ -142,7 +142,7 @@ describe('changedFiles (real git repo)', { timeout: 30_000 }, () => {
         ).toBeNull();
     });
 
-    it('reports a file renamed out of the globs as removed at its old path (#522)', () => {
+    it('reports a file renamed out of the globs as removed, keeping both paths (#522)', () => {
         const content = JSON.stringify({ StartAt: 'A', States: { A: { Type: 'Succeed' } } }, null, 2);
         writeFileSync(join(repo, 'order.asl.json'), content);
         git(repo, 'add', '.');
@@ -153,7 +153,7 @@ describe('changedFiles (real git repo)', { timeout: 30_000 }, () => {
 
         expect(
             getChangedAslFiles({ baseRef: baseSha, cwd: repo, patterns: ['**/*.asl.json'] }),
-        ).toEqual([{ basePath: 'order.asl.json', filename: 'order.asl.json', status: 'removed' }]);
+        ).toEqual([{ basePath: 'order.asl.json', filename: 'order.json', status: 'removed' }]);
     });
 
     it('keeps the old path of a rename within the globs as basePath', () => {

@@ -222,7 +222,12 @@ export function buildAslFileSection(
     }
 
     if (!afterAsl && beforeAsl) {
-        const deletedHeader = `${fileHeading(change)}\n\n> ⚠️ **File deleted**\n\n`;
+        const renamedAway =
+            change.previousFilename !== undefined && change.previousFilename !== filename;
+        const callout = renamedAway
+            ? '> ⚠️ **Renamed to a path the ASL globs do not match**, so it is no longer drawn'
+            : '> ⚠️ **File deleted**';
+        const deletedHeader = `${fileHeading(change)}\n\n${callout}\n\n`;
         if (hasLintErrors(lintAsl({ definition: beforeAsl }))) {
             return {
                 afterAsl: null,
