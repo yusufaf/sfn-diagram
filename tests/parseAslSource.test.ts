@@ -17,6 +17,14 @@ describe('parseAslSource', () => {
         expect(parseAslSource({ source: `\uFEFF${JSON.stringify(asl)}` })).toEqual(asl);
     });
 
+    it('reads an unquoted DefinitionSubstitutions placeholder as a string (#722)', () => {
+        const source = '{"StartAt": "W", "States": {"W": {"Type": "Wait", "Seconds": ${PollSeconds}, "End": true}}}';
+        expect(parseAslSource({ source })).toEqual({
+            StartAt: 'W',
+            States: { W: { Type: 'Wait', Seconds: '${PollSeconds}', End: true } },
+        });
+    });
+
     it('throws AslSyntaxError for a malformed string', () => {
         expect(() => parseAslSource({ source: '{not json' })).toThrow(AslSyntaxError);
         expect(() => parseAslSource({ source: '{not json' })).toThrow('ASL definition is not valid JSON');

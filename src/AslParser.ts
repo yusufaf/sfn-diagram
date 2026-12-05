@@ -33,6 +33,7 @@ import {
 } from './constants';
 import { detectService, detectServiceFromResource } from './services';
 import { stripBom } from './utils/bom';
+import { parseJsonAllowingPlaceholders } from './utils/barePlaceholders';
 import {
     assignEdgeIds,
     branchEndMarkerId,
@@ -111,7 +112,7 @@ export function parseAslSource(params: ParseAslSourceParams): AslDefinition {
     const { source } = params;
     if (typeof source !== 'string') return source;
     try {
-        return JSON.parse(stripBom(source)) as AslDefinition;
+        return parseJsonAllowingPlaceholders(stripBom(source)) as AslDefinition;
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
         throw new AslSyntaxError(`ASL definition is not valid JSON: ${detail}`, { cause: error });

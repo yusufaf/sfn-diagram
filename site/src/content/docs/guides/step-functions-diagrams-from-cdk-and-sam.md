@@ -303,6 +303,12 @@ well:
 npx sfn-diagram 'statemachine/*.asl.json' --out-dir diagrams
 ```
 
+Rendered on its own like this, without the template, a file has no substitution values.
+Its placeholders stay as written: `${ChargeFunctionArn}` appears as is. That includes an
+unquoted one such as `"Seconds": ${PollSeconds}`, which isn't valid JSON until SAM fills it
+in. It is read as the string `"${PollSeconds}"`. The same goes for the GitHub Action and
+`comment gitlab`, which read the ASL files themselves.
+
 In your own code, pass a `readFile` callback to
 [`extractAslFromTemplate`](/reference/cfn/functions/extractaslfromtemplate/). Without one, a
 `DefinitionUri` is reported rather than read, which is what browsers and edge runtimes get:
