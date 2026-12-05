@@ -460,16 +460,17 @@ Options:
   --aws-region <region>              AWS region for the Step Functions client
   -h, --help                         Show this help and exit
 
-Example .gitlab-ci.yml:
+Example .gitlab-ci.yml (needs git, so use the full node image, not -slim or
+-alpine; the sfn-diagram Docker image has no git and no shell entrypoint):
   sfn-preview:
     stage: test
-    image: ghcr.io/yusufaf/sfn-diagram:2
+    image: node:24
     variables:
       GIT_DEPTH: 0
     rules:
       - if: $CI_PIPELINE_SOURCE == "merge_request_event"
     script:
-      - sfn-diagram comment gitlab
+      - npx --yes sfn-diagram@2 comment gitlab
     artifacts:
       expose_as: 'Step Functions diagram'
       paths: [sfn-diagram-artifacts/]

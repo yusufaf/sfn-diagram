@@ -3,26 +3,28 @@ title: GitLab CI
 description: Comment a Step Functions diagram and diff on every merge request.
 ---
 
-Comment a Step Functions diagram on every merge request that touches an ASL file, from a plain CI job — no marketplace listing, no separate install. `new` and `deleted` files get a plain diagram; `changed` files get a diff-highlighted diagram plus a change-summary table, and any [`lintAsl`](/reference/index/functions/lintasl/) findings for the new revision appear in a collapsed **🔍 Lint** section. The note is upserted (updated in place) on each push.
+Comment a Step Functions diagram on every merge request that touches an ASL file, from a plain CI job — no marketplace listing, and nothing to add to the project. `new` and `deleted` files get a plain diagram; `changed` files get a diff-highlighted diagram plus a change-summary table, and any [`lintAsl`](/reference/index/functions/lintasl/) findings for the new revision appear in a collapsed **🔍 Lint** section. The note is upserted (updated in place) on each push.
 
 ```yaml
 # .gitlab-ci.yml
 sfn-preview:
   stage: test
-  image: ghcr.io/yusufaf/sfn-diagram:2
+  image: node:24   # the full image: -slim and -alpine have no git
   variables:
     GIT_DEPTH: 0   # needed to diff the merge request's base commit
   rules:
     - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
-    - sfn-diagram comment gitlab
+    - npx --yes sfn-diagram@2 comment gitlab
   artifacts:
     expose_as: 'Step Functions diagram'
     paths: [sfn-diagram-artifacts/]
     when: on_success
 ```
 
-Options: `--asl-glob` (comma-separated globs, default `**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl`; `.yaml` and `.yml` files are read as YAML, everything else as JSON), `--comment-tag` (marker used to find/update the note, default `sfn-diagram-preview`), `--theme`, `--layout`, `--collapse` (bare for every container, or `--collapse=GroupA,GroupB`), `--no-collapse`, `--hide-catch`, `--show-catch`, `--config` (see [Project defaults](#project-defaults)), `--out-dir` (default `sfn-diagram-artifacts`; `--output-dir` still works). Every value flag also takes the `--flag=value` form. Run `sfn-diagram comment gitlab --help` for the full list, including the `execution-mode` / `state-machine-arn` overlay (same idea as the GitHub Action's). The overlay needs the optional `@aws-sdk/client-sfn` peer. The [standalone binary](/guides/cli/#standalone-binary) refuses it, and the Docker image above does not include the peer either, so the job posts the note without the overlay and logs a warning; run it from the npm package with the peer installed instead.
+The job runs the npm package in a Node image, because the command needs `git` to diff the merge request. The [Docker image](/guides/cli/#docker) can't run this job: it has no `git`, and its entrypoint is the CLI rather than a shell.
+
+Options: `--asl-glob` (comma-separated globs, default `**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl`; `.yaml` and `.yml` files are read as YAML, everything else as JSON), `--comment-tag` (marker used to find/update the note, default `sfn-diagram-preview`), `--theme`, `--layout`, `--collapse` (bare for every container, or `--collapse=GroupA,GroupB`), `--no-collapse`, `--hide-catch`, `--show-catch`, `--config` (see [Project defaults](#project-defaults)), `--out-dir` (default `sfn-diagram-artifacts`; `--output-dir` still works). Every value flag also takes the `--flag=value` form. Run `sfn-diagram comment gitlab --help` for the full list, including the `execution-mode` / `state-machine-arn` overlay (same idea as the GitHub Action's). The overlay needs the optional `@aws-sdk/client-sfn` peer, which the job above does not install. Without it, the job posts the note without the overlay and logs a warning. Add the peer to the `npx` line: `npx --yes --package sfn-diagram@2 --package @aws-sdk/client-sfn sfn-diagram comment gitlab --execution-mode latest --state-machine-arn <arn>`. The [standalone binary](/guides/cli/#standalone-binary) refuses the overlay.
 
 ## Project defaults
 

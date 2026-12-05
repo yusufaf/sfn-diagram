@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -258,6 +258,24 @@ describe('run(["comment", "gitlab", ...])', { timeout: 30_000 }, () => {
         const code = await run(['comment', 'gitlab', '--help']);
         expect(code).toBe(0);
         expect(stdoutData).toContain('sfn-diagram comment gitlab');
+    });
+
+    it('shows the same job image and script as the GitLab docs page', async () => {
+        const page = readFileSync(
+            join(__dirname, '..', 'site/src/content/docs/ecosystem/gitlab.md'),
+            'utf8',
+        ).replace(/\r\n/g, '\n');
+        const job = page.match(/```yaml\n# \.gitlab-ci\.yml\n([\s\S]*?)```/)?.[1] ?? '';
+        const valueAfter = (key: string): string =>
+            job.match(new RegExp(`^\\s*${key}\\s*(.+?)\\s*(?:#.*)?$`, 'm'))?.[1] ?? '';
+        const image = valueAfter('image:');
+        const script = valueAfter('script:\\n\\s*-');
+        expect(image).toBe('node:24');
+        expect(script).toBe('npx --yes sfn-diagram@2 comment gitlab');
+
+        await run(['comment', 'gitlab', '--help']);
+        expect(stdoutData).toContain(`image: ${image}\n`);
+        expect(stdoutData).toContain(`- ${script}\n`);
     });
 
     it('lists the render and output-directory flags in --help', async () => {
