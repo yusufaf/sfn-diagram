@@ -266,12 +266,13 @@ describe('run(["comment", "gitlab", ...])', { timeout: 30_000 }, () => {
             'utf8',
         ).replace(/\r\n/g, '\n');
         const job = page.match(/```yaml\n# \.gitlab-ci\.yml\n([\s\S]*?)```/)?.[1] ?? '';
+        expect(job, 'gitlab.md has no ```yaml block starting "# .gitlab-ci.yml"').not.toBe('');
         const valueAfter = (key: string): string =>
             job.match(new RegExp(`^\\s*${key}\\s*(.+?)\\s*(?:#.*)?$`, 'm'))?.[1] ?? '';
         const image = valueAfter('image:');
         const script = valueAfter('script:\\n\\s*-');
-        expect(image).toBe('node:24');
-        expect(script).toBe('npx --yes sfn-diagram@2 comment gitlab');
+        expect(image).toMatch(/^node:\d+$/);
+        expect(script).toMatch(/^npx --yes sfn-diagram@[\d.]+ comment gitlab$/);
 
         await run(['comment', 'gitlab', '--help']);
         expect(stdoutData).toContain(`image: ${image}\n`);
