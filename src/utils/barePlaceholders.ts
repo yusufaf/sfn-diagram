@@ -1,4 +1,4 @@
-const PLACEHOLDER_NAME = /^[\w:.-]+$/;
+const PLACEHOLDER_NAME_CHAR = /[\w:.-]/;
 
 /**
  * Wraps each `${Name}` placeholder that sits outside a JSON string in quotes.
@@ -9,6 +9,8 @@ const PLACEHOLDER_NAME = /^[\w:.-]+$/;
  * a string, such as `"arn:${AWS::Partition}:..."`, is left alone, and escaped quotes in
  * strings are tracked so they never end one early. A `${` whose name has characters a
  * placeholder can't (spaces, quotes, braces) is copied unchanged.
+ *
+ * Linear on hostile input: a name never holds `$`, so two name scans never overlap.
  *
  * @param text - JSON text that may contain bare placeholders.
  * @returns The text with every bare placeholder quoted.
@@ -40,11 +42,11 @@ export function quoteBarePlaceholders(text: string): string {
             continue;
         }
         if (char === '$' && text[index + 1] === '{') {
-            const close = text.indexOf('}', index + 2);
-            const name = close === -1 ? '' : text.slice(index + 2, close);
-            if (PLACEHOLDER_NAME.test(name)) {
-                out += JSON.stringify(text.slice(index, close + 1));
-                index = close + 1;
+            let end = index + 2;
+            while (end < text.length && PLACEHOLDER_NAME_CHAR.test(text[end])) end += 1;
+            if (end > index + 2 && text[end] === '}') {
+                out += JSON.stringify(text.slice(index, end + 1));
+                index = end + 1;
                 continue;
             }
         }
