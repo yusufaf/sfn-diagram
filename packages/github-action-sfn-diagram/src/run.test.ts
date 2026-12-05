@@ -391,8 +391,30 @@ describe('run', () => {
 
         const body = createdBody(stub)
         expect(body).not.toContain('**New file**')
+        expect(body).toContain('### `flows/old.asl.json` → `flows/new.asl.json`')
         expect(body).toContain('✅ No changes')
         expect(body).not.toContain('diffAdded')
+    })
+
+    it('says where a file renamed out of the globs went (#522)', async () => {
+        setPullRequest()
+        const stub = makeOctokit({
+            contentByRefAndPath: {
+                [`${BASE_SHA}:flows/order.asl.json`]: beforeAsl,
+                [`${HEAD_SHA}:flows/order.json`]: beforeAsl,
+            },
+            files: [{ filename: 'flows/order.json', previous_filename: 'flows/order.asl.json', status: 'renamed' }],
+        })
+        useOctokit(stub)
+
+        await run()
+
+        const body = createdBody(stub)
+        expect(body).toContain('### `flows/order.asl.json` → `flows/order.json`')
+        expect(body).toContain('Renamed to a path the ASL globs do not match')
+        expect(body).not.toContain('File deleted')
+        expect(body).toContain('Before diagram')
+        expect(JSON.parse(outputValue('changed-files') ?? '[]')).toEqual(['flows/order.asl.json'])
     })
 
     it('diffs a modified .asl.yaml file matched by the default globs', async () => {

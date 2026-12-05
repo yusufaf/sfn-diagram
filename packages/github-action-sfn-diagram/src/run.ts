@@ -413,10 +413,20 @@ export async function run(): Promise<void> {
 
     const changedFiles = await listChangedFiles({ octokit, owner, pullNumber, repo })
 
+    // A file renamed out of the globs (order.asl.json to order.json) has left the matched
+    // set, so it is kept and reported as removed rather than dropped.
+    const leftGlobs = (file: ChangedFile) =>
+        file.status === 'renamed' &&
+        file.previous_filename !== undefined &&
+        !matchesPatterns(file.filename, patterns) &&
+        matchesPatterns(file.previous_filename, patterns)
     const aslFiles = changedFiles.filter(
-        (file) => file.status !== 'unchanged' && matchesPatterns(file.filename, patterns),
+        (file) =>
+            file.status !== 'unchanged' && (matchesPatterns(file.filename, patterns) || leftGlobs(file)),
     )
-    const aslFilenames = aslFiles.map((file) => file.filename)
+    const aslFilenames = aslFiles.map((file) =>
+        leftGlobs(file) ? (file.previous_filename ?? file.filename) : file.filename,
+    )
     setActionOutputs({ changedFiles: aslFilenames })
 
     if (aslFiles.length === 0) {
@@ -440,7 +450,7 @@ export async function run(): Promise<void> {
                 : await getFileAtRef({ octokit, owner, path: basePath, ref: baseSha, repo })
 
         const afterContent =
-            status === 'removed'
+            status === 'removed' || leftGlobs(file)
                 ? null
                 : await getFileAtRef({ octokit, owner, path: filename, ref: headSha, repo })
 
@@ -460,7 +470,10 @@ export async function run(): Promise<void> {
             overlayCandidates.push({ afterAsl, filename })
         }
 
-        const section = buildAslFileSection({ afterAsl, beforeAsl, filename }, diagramOptions)
+        const section = buildAslFileSection(
+            { afterAsl, beforeAsl, filename, previousFilename: basePath },
+            diagramOptions,
+        )
         if (section) sections.push(section)
     }
 
