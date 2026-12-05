@@ -425,7 +425,7 @@ export async function run(): Promise<void> {
             file.status !== 'unchanged' && (matchesPatterns(file.filename, patterns) || leftGlobs(file)),
     )
     const aslFilenames = aslFiles.map((file) =>
-        leftGlobs(file) ? (file.previous_filename as string) : file.filename,
+        leftGlobs(file) ? (file.previous_filename ?? file.filename) : file.filename,
     )
     setActionOutputs({ changedFiles: aslFilenames })
 

@@ -80098,7 +80098,7 @@ async function run() {
     (file) => file.status !== "unchanged" && (matchesPatterns(file.filename, patterns) || leftGlobs(file))
   );
   const aslFilenames = aslFiles.map(
-    (file) => leftGlobs(file) ? file.previous_filename : file.filename
+    (file) => leftGlobs(file) ? file.previous_filename ?? file.filename : file.filename
   );
   setActionOutputs({ changedFiles: aslFilenames });
   if (aslFiles.length === 0) {
