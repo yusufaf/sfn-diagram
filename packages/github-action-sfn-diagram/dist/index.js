@@ -80093,10 +80093,13 @@ async function run() {
   const headSha = pr.head.sha;
   const octokit = getOctokit(token);
   const changedFiles = await listChangedFiles({ octokit, owner, pullNumber, repo });
+  const leftGlobs = (file) => file.status === "renamed" && file.previous_filename !== void 0 && !matchesPatterns(file.filename, patterns) && matchesPatterns(file.previous_filename, patterns);
   const aslFiles = changedFiles.filter(
-    (file) => file.status !== "unchanged" && matchesPatterns(file.filename, patterns)
+    (file) => file.status !== "unchanged" && (matchesPatterns(file.filename, patterns) || leftGlobs(file))
   );
-  const aslFilenames = aslFiles.map((file) => file.filename);
+  const aslFilenames = aslFiles.map(
+    (file) => leftGlobs(file) ? file.previous_filename : file.filename
+  );
   setActionOutputs({ changedFiles: aslFilenames });
   if (aslFiles.length === 0) {
     info("No ASL files changed in this PR");
@@ -80108,7 +80111,7 @@ async function run() {
     const { filename, status } = file;
     const basePath = status === "renamed" && file.previous_filename || filename;
     const beforeContent = status === "added" ? null : await getFileAtRef({ octokit, owner, path: basePath, ref: baseSha, repo });
-    const afterContent = status === "removed" ? null : await getFileAtRef({ octokit, owner, path: filename, ref: headSha, repo });
+    const afterContent = status === "removed" || leftGlobs(file) ? null : await getFileAtRef({ octokit, owner, path: filename, ref: headSha, repo });
     const beforeAsl = beforeContent ? parseAslFile({ content: beforeContent, path: basePath }) : null;
     const afterAsl = afterContent ? parseAslFile({ content: afterContent, path: filename }) : null;
     if (!beforeAsl && !afterAsl) {
@@ -80118,7 +80121,10 @@ async function run() {
     if (afterAsl) {
       overlayCandidates.push({ afterAsl, filename });
     }
-    const section = buildAslFileSection({ afterAsl, beforeAsl, filename }, diagramOptions);
+    const section = buildAslFileSection(
+      { afterAsl, beforeAsl, filename, previousFilename: basePath },
+      diagramOptions
+    );
     if (section) sections.push(section);
   }
   if (sections.length === 0) {
