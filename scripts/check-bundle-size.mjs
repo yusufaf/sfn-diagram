@@ -189,7 +189,8 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  * began to accept unquoted `${...}` DefinitionSubstitutions placeholders (#722). The
  * placeholder-tolerant parser sits under `parseAslSource`, so it lands in every entry; with
  * its JSDoc it added about 3 KB raw and 1 KB gzip each. png.js, already at 0.2% gzip headroom,
- * measured 300,226 raw and 88,688 gzip, and ci.js 389,333 raw and 113,634 gzip.
+ * measured 300,226 raw and 88,688 gzip, and ci.js 389,333 raw and 113,634 gzip. The other
+ * entries kept at least 0.7% gzip headroom (terraform) and were left alone.
  */
 export const BUNDLE_BUDGETS = {
     'aws.js': { gzip: 1160, raw: 3050 },
