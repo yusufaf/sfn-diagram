@@ -107,6 +107,11 @@ describe('parseAslJson', () => {
         expect(parseAslJson(`\uFEFF${JSON.stringify(beforeAsl)}`)).toEqual(beforeAsl);
     });
 
+    it('reads an unquoted DefinitionSubstitutions placeholder (#722)', () => {
+        const content = '{"StartAt": "W", "States": {"W": {"Type": "Wait", "Seconds": ${Poll}, "End": true}}}';
+        expect(parseAslJson(content)?.States.W).toEqual({ Type: 'Wait', Seconds: '${Poll}', End: true });
+    });
+
     it('returns null for invalid JSON', () => {
         expect(parseAslJson('{not json')).toBeNull();
     });

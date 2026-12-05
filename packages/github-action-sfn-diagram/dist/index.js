@@ -76585,6 +76585,56 @@ var BYTE_ORDER_MARK = 65279;
 function stripBom(text) {
   return text.charCodeAt(0) === BYTE_ORDER_MARK ? text.slice(1) : text;
 }
+var PLACEHOLDER_NAME = /^[\w:.-]+$/;
+function quoteBarePlaceholders(text) {
+  let out = "";
+  let inString = false;
+  let index = 0;
+  while (index < text.length) {
+    const char = text[index];
+    if (inString) {
+      out += char;
+      if (char === "\\") {
+        out += text[index + 1] ?? "";
+        index += 2;
+        continue;
+      }
+      if (char === '"') inString = false;
+      index += 1;
+      continue;
+    }
+    if (char === '"') {
+      inString = true;
+      out += char;
+      index += 1;
+      continue;
+    }
+    if (char === "$" && text[index + 1] === "{") {
+      const close = text.indexOf("}", index + 2);
+      const name = close === -1 ? "" : text.slice(index + 2, close);
+      if (PLACEHOLDER_NAME.test(name)) {
+        out += JSON.stringify(text.slice(index, close + 1));
+        index = close + 1;
+        continue;
+      }
+    }
+    out += char;
+    index += 1;
+  }
+  return out;
+}
+function parseJsonAllowingPlaceholders(text) {
+  try {
+    return JSON.parse(text);
+  } catch (error3) {
+    if (!text.includes("${")) throw error3;
+    try {
+      return JSON.parse(quoteBarePlaceholders(text));
+    } catch {
+      throw error3;
+    }
+  }
+}
 function isOpenContainer(node) {
   return node.isContainer === true && !node.collapsed;
 }
@@ -77051,7 +77101,7 @@ function parseAslSource(params) {
   const { source } = params;
   if (typeof source !== "string") return source;
   try {
-    return JSON.parse(stripBom(source));
+    return parseJsonAllowingPlaceholders(stripBom(source));
   } catch (error3) {
     throw new AslSyntaxError(`ASL definition is not valid JSON: ${error3 instanceof Error ? error3.message : String(error3)}`, { cause: error3 });
   }
@@ -79523,7 +79573,7 @@ function isAslDefinition(obj) {
 }
 function parseAslJson(content) {
   try {
-    const parsed = JSON.parse(stripBom(content));
+    const parsed = parseJsonAllowingPlaceholders(stripBom(content));
     return isAslDefinition(parsed) ? parsed : null;
   } catch {
     return null;
