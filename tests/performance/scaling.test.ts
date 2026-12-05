@@ -420,10 +420,11 @@ describe('bare placeholder quoting scaling', () => {
         test(`a definition of ${label} is quoted in linear time`, () => {
             const time = (repeats: number) =>
                 minTimeMs({ fn: () => quoteBarePlaceholders(unit.repeat(repeats) + '}') });
-            time(8000);
+            time(32000);
 
-            const small = Math.max(time(8000), 0.5);
-            const large = time(32000);
+            // Large enough that the baseline sits well above timer noise.
+            const small = time(32000);
+            const large = time(128000);
 
             expect(large / small).toBeLessThan(8);
         });

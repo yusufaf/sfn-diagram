@@ -31,6 +31,8 @@ describe('quoteBarePlaceholders', () => {
         expect(quoteBarePlaceholders('{"a": ${not valid}}')).toBe('{"a": ${not valid}}');
         expect(quoteBarePlaceholders('{"a": ${}}')).toBe('{"a": ${}}');
         expect(quoteBarePlaceholders('{"a": ${Open')).toBe('{"a": ${Open');
+        expect(quoteBarePlaceholders('[${${Inner}]')).toBe('[${"${Inner}"]');
+        expect(quoteBarePlaceholders('[${Name$}]')).toBe('[${Name$}]');
     });
 
     it('returns text with no placeholders unchanged', () => {
