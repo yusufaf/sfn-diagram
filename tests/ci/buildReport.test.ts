@@ -300,6 +300,29 @@ describe('buildAslFileSection', () => {
         ).toBeNull();
     });
 
+    it('names both paths of a rename in the heading (#522)', () => {
+        const section = buildAslFileSection({
+            afterAsl: beforeAsl,
+            beforeAsl,
+            filename: 'flows/new.asl.json',
+            previousFilename: 'flows/old.asl.json',
+        });
+        expect(section?.header.startsWith('### `flows/old.asl.json` → `flows/new.asl.json`\n')).toBe(true);
+        expect(section?.header).toContain('✅ No changes');
+    });
+
+    it('names one path when previousFilename is absent or the same', () => {
+        for (const previousFilename of [undefined, 'flows/order.asl.json']) {
+            const section = buildAslFileSection({
+                afterAsl,
+                beforeAsl,
+                filename: 'flows/order.asl.json',
+                previousFilename,
+            });
+            expect(section?.header.startsWith('### `flows/order.asl.json`\n')).toBe(true);
+        }
+    });
+
     it('builds a "New file" section for an added file', () => {
         const section = buildAslFileSection({
             afterAsl,

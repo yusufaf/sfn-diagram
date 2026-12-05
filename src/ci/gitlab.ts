@@ -328,7 +328,7 @@ export async function runGitlabComment(
         }
 
         const section = buildAslFileSection(
-            { afterAsl, beforeAsl, filename: file.filename },
+            { afterAsl, beforeAsl, filename: file.filename, previousFilename: file.basePath },
             { catchHandling, collapse, layout, theme },
         );
         if (section) sections.push(section);

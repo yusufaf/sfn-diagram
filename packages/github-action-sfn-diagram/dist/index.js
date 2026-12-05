@@ -79568,11 +79568,15 @@ ${diagnostics.map(({ code, message, path: path2, severity }) => `| ${severity ==
 
 `;
 }
+function fileHeading(change) {
+  const { filename, previousFilename } = change;
+  return previousFilename !== void 0 && previousFilename !== filename ? `### \`${previousFilename}\` \u2192 \`${filename}\`` : `### \`${filename}\``;
+}
 function buildAslFileSection(change, options = {}) {
   const { afterAsl, beforeAsl, filename } = change;
   if (!afterAsl && !beforeAsl) return null;
   if (!afterAsl && beforeAsl) {
-    const deletedHeader = `### \`${filename}\`
+    const deletedHeader = `${fileHeading(change)}
 
 > \u26A0\uFE0F **File deleted**
 
@@ -79603,7 +79607,7 @@ function buildAslFileSection(change, options = {}) {
   const diagnostics = lintAsl({ definition: afterAsl });
   const lintSection = buildLintSection(diagnostics);
   if (afterAsl && !beforeAsl) {
-    const newHeader = `### \`${filename}\`
+    const newHeader = `${fileHeading(change)}
 
 > \u2728 **New file**
 
@@ -79634,7 +79638,7 @@ ${lintSection}`;
   if (hasLintErrors(diagnostics)) return {
     afterAsl,
     filename,
-    header: `### \`${filename}\`
+    header: `${fileHeading(change)}
 
 ${lintSection}${LINT_ERROR_DIAGRAM_NOTE}
 
@@ -79658,7 +79662,7 @@ ${lintSection}${LINT_ERROR_DIAGRAM_NOTE}
   return {
     afterAsl,
     filename,
-    header: `### \`${filename}\`
+    header: `${fileHeading(change)}
 
 | | States |
 |---|---|

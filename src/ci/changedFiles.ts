@@ -88,7 +88,14 @@ export function getChangedAslFiles(
                 ? [fields[1], fields[2]]
                 : [fields[1], fields[1]];
 
-        if (!matchesPatterns(filename, patterns)) continue;
+        if (!matchesPatterns(filename, patterns)) {
+            // Renamed out of the globs, e.g. order.asl.json to order.json: the ASL file is
+            // gone from the matched set, so report its old path as deleted.
+            if (statusCode === 'R' && matchesPatterns(basePath, patterns)) {
+                files.push({ basePath, filename: basePath, status: 'removed' });
+            }
+            continue;
+        }
 
         const status: ChangedAslFile['status'] =
             statusCode === 'A'
