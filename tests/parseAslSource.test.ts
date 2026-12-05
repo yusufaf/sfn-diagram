@@ -1,5 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { AslSyntaxError, AslValidationError, parseAslSource } from '../src/AslParser';
+import { generateMermaid } from '../src/index';
+import { lintAsl } from '../src/lint';
 import type { AslDefinition } from '../src/types';
 
 const asl: AslDefinition = { StartAt: 'A', States: { A: { Type: 'Pass', End: true } } };
@@ -15,6 +17,23 @@ describe('parseAslSource', () => {
 
     it('ignores a leading byte order mark', () => {
         expect(parseAslSource({ source: `\uFEFF${JSON.stringify(asl)}` })).toEqual(asl);
+    });
+
+    it('reads an unquoted DefinitionSubstitutions placeholder as a string (#722)', () => {
+        const source = '{"StartAt": "W", "States": {"W": {"Type": "Wait", "Seconds": ${PollSeconds}, "End": true}}}';
+        expect(parseAslSource({ source })).toEqual({
+            StartAt: 'W',
+            States: { W: { Type: 'Wait', Seconds: '${PollSeconds}', End: true } },
+        });
+        expect(lintAsl({ definition: parseAslSource({ source }) })).toEqual([]);
+    });
+
+    it('fails validation, not with a TypeError, when a placeholder stands in for a structure', () => {
+        const choices = '{"StartAt":"C","States":{"C":{"Type":"Choice","Choices": ${X},"Default":"D"},"D":{"Type":"Succeed"}}}';
+        const states = '{"StartAt":"A","States": ${S}}';
+        expect(() => generateMermaid({ aslDefinition: choices })).toThrow(AslValidationError);
+        expect(() => generateMermaid({ aslDefinition: choices })).toThrow('Choices must be an array');
+        expect(() => generateMermaid({ aslDefinition: states })).toThrow('States must be a non-null object');
     });
 
     it('throws AslSyntaxError for a malformed string', () => {

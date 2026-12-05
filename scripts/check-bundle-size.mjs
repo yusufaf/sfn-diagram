@@ -184,17 +184,24 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  * search for the stack whose asset manifest lists the nested template, and three new error
  * messages, all with their JSDoc. That took cfn.js from 33,307 to 39,966 raw and from 10,942 to
  * 12,390 gzip.
+ *
+ * `png` and `ci` were restated, to about 5% above their measurement, when string definitions
+ * began to accept unquoted `${...}` DefinitionSubstitutions placeholders (#722). The
+ * placeholder-tolerant parser sits under `parseAslSource`, so it lands in every entry; with
+ * its JSDoc it added about 3 KB raw and 1 KB gzip each. png.js, already at 0.2% gzip headroom,
+ * measured 300,226 raw and 88,688 gzip, and ci.js 389,333 raw and 113,634 gzip. The other
+ * entries kept at least 0.7% gzip headroom (terraform) and were left alone.
  */
 export const BUNDLE_BUDGETS = {
     'aws.js': { gzip: 1160, raw: 3050 },
     'bin.js': { gzip: 308000, raw: 1022000 },
     'cfn.js': { gzip: 13650, raw: 44000 },
-    'ci.js': { gzip: 114000, raw: 390000 },
+    'ci.js': { gzip: 119300, raw: 409000 },
     'element-auto.js': { gzip: 143000, raw: 492000 },
     'element.js': { gzip: 143000, raw: 491500 },
     'html.js': { gzip: 177500, raw: 575000 },
     'index.js': { gzip: 116500, raw: 401000 },
-    'png.js': { gzip: 88000, raw: 299000 },
+    'png.js': { gzip: 93100, raw: 315000 },
     'terraform.js': { gzip: 11200, raw: 39600 },
 };
 

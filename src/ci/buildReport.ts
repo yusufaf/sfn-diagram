@@ -12,6 +12,7 @@ import { generateMermaidDiff } from '../diff';
 import { generateMermaidExecution } from '../execution';
 import { lintAsl } from '../lint';
 import { stripBom } from '../utils/bom';
+import { parseJsonAllowingPlaceholders } from '../utils/barePlaceholders';
 import type { AslDefinition, LintDiagnostic, CatchHandling, LayoutDirection, ThemeOption } from '../types';
 import type {
     ExecutionMode,
@@ -41,7 +42,7 @@ export function isAslDefinition(obj: unknown): obj is AslDefinition {
  */
 export function parseAslJson(content: string): AslDefinition | null {
     try {
-        const parsed: unknown = JSON.parse(stripBom(content));
+        const parsed: unknown = parseJsonAllowingPlaceholders(stripBom(content));
         return isAslDefinition(parsed) ? parsed : null;
     } catch {
         return null;
