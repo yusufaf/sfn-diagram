@@ -157,6 +157,16 @@ export interface AslFileChange {
     afterAsl: AslDefinition | null;
     beforeAsl: AslDefinition | null;
     filename: string;
+    /** The file's path before a rename. When it differs from `filename`, the heading shows `old → new`. */
+    previousFilename?: string;
+}
+
+/** The `###` heading for a file section, naming both paths of a rename. */
+function fileHeading(change: AslFileChange): string {
+    const { filename, previousFilename } = change;
+    return previousFilename !== undefined && previousFilename !== filename
+        ? `### \`${previousFilename}\` → \`${filename}\``
+        : `### \`${filename}\``;
 }
 
 /**
@@ -213,7 +223,12 @@ export function buildAslFileSection(
     }
 
     if (!afterAsl && beforeAsl) {
-        const deletedHeader = `### \`${filename}\`\n\n> ⚠️ **File deleted**\n\n`;
+        const renamedAway =
+            change.previousFilename !== undefined && change.previousFilename !== filename;
+        const callout = renamedAway
+            ? '> ⚠️ **Renamed to a path the ASL globs do not match**, so it is no longer drawn'
+            : '> ⚠️ **File deleted**';
+        const deletedHeader = `${fileHeading(change)}\n\n${callout}\n\n`;
         if (hasLintErrors(lintAsl({ definition: beforeAsl }))) {
             return {
                 afterAsl: null,
@@ -242,7 +257,7 @@ export function buildAslFileSection(
     const lintSection = buildLintSection(diagnostics);
 
     if (afterAsl && !beforeAsl) {
-        const newHeader = `### \`${filename}\`\n\n> ✨ **New file**\n\n${lintSection}`;
+        const newHeader = `${fileHeading(change)}\n\n> ✨ **New file**\n\n${lintSection}`;
         if (hasLintErrors(diagnostics)) {
             return {
                 afterAsl,
@@ -271,7 +286,7 @@ export function buildAslFileSection(
         return {
             afterAsl,
             filename,
-            header: `### \`${filename}\`\n\n${lintSection}${LINT_ERROR_DIAGRAM_NOTE}\n\n`,
+            header: `${fileHeading(change)}\n\n${lintSection}${LINT_ERROR_DIAGRAM_NOTE}\n\n`,
             mermaidCode: '',
             mermaidLabel: '📊 Diagram (changes highlighted)',
             mermaidOpenByDefault: true,
@@ -304,7 +319,7 @@ export function buildAslFileSection(
     return {
         afterAsl,
         filename,
-        header: `### \`${filename}\`\n\n| | States |\n|---|---|\n${rows.join('\n')}\n\n${lintSection}`,
+        header: `${fileHeading(change)}\n\n| | States |\n|---|---|\n${rows.join('\n')}\n\n${lintSection}`,
         mermaidCode: diff.code,
         mermaidLabel: '📊 Diagram (changes highlighted)',
         mermaidOpenByDefault: true,

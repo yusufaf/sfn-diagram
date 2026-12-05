@@ -142,6 +142,34 @@ describe('changedFiles (real git repo)', { timeout: 30_000 }, () => {
         ).toBeNull();
     });
 
+    it('reports a file renamed out of the globs as removed, keeping both paths (#522)', () => {
+        const content = JSON.stringify({ StartAt: 'A', States: { A: { Type: 'Succeed' } } }, null, 2);
+        writeFileSync(join(repo, 'order.asl.json'), content);
+        git(repo, 'add', '.');
+        git(repo, 'commit', '-q', '-m', 'base');
+        const baseSha = git(repo, 'rev-parse', 'HEAD').trim();
+        git(repo, 'mv', 'order.asl.json', 'order.json');
+        git(repo, 'commit', '-q', '-m', 'head');
+
+        expect(
+            getChangedAslFiles({ baseRef: baseSha, cwd: repo, patterns: ['**/*.asl.json'] }),
+        ).toEqual([{ basePath: 'order.asl.json', filename: 'order.json', status: 'removed' }]);
+    });
+
+    it('keeps the old path of a rename within the globs as basePath', () => {
+        const content = JSON.stringify({ StartAt: 'A', States: { A: { Type: 'Succeed' } } }, null, 2);
+        writeFileSync(join(repo, 'old.asl.json'), content);
+        git(repo, 'add', '.');
+        git(repo, 'commit', '-q', '-m', 'base');
+        const baseSha = git(repo, 'rev-parse', 'HEAD').trim();
+        git(repo, 'mv', 'old.asl.json', 'new.asl.json');
+        git(repo, 'commit', '-q', '-m', 'head');
+
+        expect(
+            getChangedAslFiles({ baseRef: baseSha, cwd: repo, patterns: ['**/*.asl.json'] }),
+        ).toEqual([{ basePath: 'old.asl.json', filename: 'new.asl.json', status: 'modified' }]);
+    });
+
     it('throws when the base ref is unknown (surfaces a shallow-clone misconfiguration)', () => {
         writeFileSync(join(repo, 'flow.asl.json'), '{}');
         git(repo, 'add', '.');
