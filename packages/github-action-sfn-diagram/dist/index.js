@@ -71394,7 +71394,7 @@ var range = (a5, b5, str) => {
   return result;
 };
 
-// ../../node_modules/.pnpm/brace-expansion@5.1.0/node_modules/brace-expansion/dist/esm/index.js
+// ../../node_modules/.pnpm/brace-expansion@5.1.2/node_modules/brace-expansion/dist/esm/index.js
 var escSlash = "\0SLASH" + Math.random().toFixed(16) + "\0";
 var escOpen = "\0OPEN" + Math.random().toFixed(16) + "\0";
 var escClose = "\0CLOSE" + Math.random().toFixed(16) + "\0";
@@ -71420,9 +71420,15 @@ function numeric(str) {
   return !isNaN(str) ? parseInt(str, 10) : str.charCodeAt(0);
 }
 function escapeBraces(str) {
+  if (str.indexOf("\\") === -1) {
+    return str;
+  }
   return str.replace(slashPattern, escSlash).replace(openPattern, escOpen).replace(closePattern, escClose).replace(commaPattern, escComma).replace(periodPattern, escPeriod);
 }
 function unescapeBraces(str) {
+  if (str.indexOf("\0") === -1) {
+    return str;
+  }
   return str.replace(escSlashPattern, "\\").replace(escOpenPattern, "{").replace(escClosePattern, "}").replace(escCommaPattern, ",").replace(escPeriodPattern, ".");
 }
 function pushAll(target, items) {
@@ -71583,7 +71589,7 @@ function expandSequence(body, isAlphaSequence, max, maxLength, budget) {
     incr *= -1;
     test24 = gte;
   }
-  const pad = n3.some(isPadded);
+  const pad = isPadded(n3[0]) || isPadded(n3[1]);
   const cost = pad ? width : 1;
   let length = 0;
   for (let i5 = x; test24(i5, y2) && N.length < max; i5 += incr) {
@@ -72568,7 +72574,7 @@ var Matcher = class {
   }
 };
 
-// ../../node_modules/.pnpm/minimatch@11.0.9/node_modules/minimatch/dist/esm/assert-valid-pattern.js
+// ../../node_modules/.pnpm/minimatch@11.0.10/node_modules/minimatch/dist/esm/assert-valid-pattern.js
 var MAX_PATTERN_LENGTH = 1024 * 64;
 var assertValidPattern = (pattern) => {
   if (typeof pattern !== "string") {
@@ -72579,7 +72585,7 @@ var assertValidPattern = (pattern) => {
   }
 };
 
-// ../../node_modules/.pnpm/minimatch@11.0.9/node_modules/minimatch/dist/esm/escape.js
+// ../../node_modules/.pnpm/minimatch@11.0.10/node_modules/minimatch/dist/esm/escape.js
 var escape = (s2, { windowsPathsNoEscape = false, magicalBraces = false } = {}) => {
   const e5 = magicalBraces ? windowsPathsNoEscape ? s2.replace(/[?*()[\]{}]/g, "[$&]") : s2.replace(/[?*()[\]\\{}]/g, "\\$&") : windowsPathsNoEscape ? s2.replace(/[?*()[\]]/g, "[$&]") : s2.replace(/[?*()[\]\\]/g, "\\$&");
   const c5 = e5.charAt(0);
@@ -72592,7 +72598,7 @@ var escape = (s2, { windowsPathsNoEscape = false, magicalBraces = false } = {}) 
   return e5;
 };
 
-// ../../node_modules/.pnpm/minimatch@11.0.9/node_modules/minimatch/dist/esm/unescape.js
+// ../../node_modules/.pnpm/minimatch@11.0.10/node_modules/minimatch/dist/esm/unescape.js
 var unescape = (s2, { windowsPathsNoEscape = false, magicalBraces = true } = {}) => {
   if (windowsPathsNoEscape && s2.startsWith("@(!)")) {
     return "!" + unescape(s2.slice(4), { windowsPathsNoEscape, magicalBraces });
@@ -72603,7 +72609,7 @@ var unescape = (s2, { windowsPathsNoEscape = false, magicalBraces = true } = {})
   return windowsPathsNoEscape ? s2.replace(/\[([^/\\{}])\]/g, "$1") : s2.replace(/((?!\\).|^)\[([^/\\{}])\]/g, "$1$2").replace(/\\([^/{}])/g, "$1");
 };
 
-// ../../node_modules/.pnpm/minimatch@11.0.9/node_modules/minimatch/dist/esm/index.js
+// ../../node_modules/.pnpm/minimatch@11.0.10/node_modules/minimatch/dist/esm/index.js
 var DEFAULT_BRACE_EXPAND_MAX = 1e5;
 var DEFAULT_GLOB_STAR_RECURSION_MAX = 200;
 var AWE_KEY = "allowWindowsEscape";
@@ -72703,13 +72709,15 @@ var optionsKey = (o3) => {
   return wpe ? n3 + 12 : n3;
 };
 var copyOptions = (o3) => {
-  const copy = {};
+  const copy = /* @__PURE__ */ Object.create(null);
   for (const k5 in o3)
     copy[k5] = o3[k5];
   return copy;
 };
+var noOptions = {};
 var cachedMinimatch = (pattern, options) => {
-  const key = options ? optionsKey(options) : 0;
+  options ||= noOptions;
+  const key = optionsKey(options);
   let mm = cache.get(key)?.get(pattern);
   if (mm)
     return mm;
@@ -81483,7 +81491,7 @@ bowser/bowser.mjs:
  * programs and associated documentation files created by the
  * Original Author, when distributed with the Software.
  *
- * brace-expansion@5.1.0:
+ * brace-expansion@5.1.2:
  *
  * MIT License
  *
@@ -81558,7 +81566,7 @@ bowser/bowser.mjs:
  * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
  * SOFTWARE.
  *
- * minimatch@11.0.9:
+ * minimatch@11.0.10:
  *
  * # Blue Oak Model License
  *
