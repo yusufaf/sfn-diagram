@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.10.0](https://github.com/yusufaf/sfn-diagram/compare/github-action-sfn-diagram-v1.9.3...github-action-sfn-diagram-v1.10.0) (2026-12-05)
+
+
+### Features
+
+* **action:** read .asl.yaml and .asl.yml files by default ([#721](https://github.com/yusufaf/sfn-diagram/issues/721)) ([625b20f](https://github.com/yusufaf/sfn-diagram/commit/625b20f652f2e84202e8074cbd0ac7cd92016741))
+* **ci:** read .asl.yaml and .asl.yml files in comment gitlab ([#720](https://github.com/yusufaf/sfn-diagram/issues/720)) ([a51817b](https://github.com/yusufaf/sfn-diagram/commit/a51817bbe1a34d587e1976e3f2b94d49ad41b4b4))
+
+
+### Bug Fixes
+
+* **action:** report renamed ASL files in the PR comment ([#725](https://github.com/yusufaf/sfn-diagram/issues/725)) ([b83c68c](https://github.com/yusufaf/sfn-diagram/commit/b83c68cf350ca79e88f18ed9c06c88cc333d063d))
+* **ci:** report renamed ASL files in comment gitlab ([#724](https://github.com/yusufaf/sfn-diagram/issues/724)) ([94c53be](https://github.com/yusufaf/sfn-diagram/commit/94c53be7316b213427cff8ddce4e17688df8fac4))
+* quote bare substitution placeholders in linear time ([#726](https://github.com/yusufaf/sfn-diagram/issues/726)) ([8352af8](https://github.com/yusufaf/sfn-diagram/commit/8352af8e64fddef28d85f8b0ac94fe8ad68b5653))
+* read ASL files with unquoted ${...} substitution placeholders ([#723](https://github.com/yusufaf/sfn-diagram/issues/723)) ([a2bab32](https://github.com/yusufaf/sfn-diagram/commit/a2bab32f0f890aadbd26eba4a07204ede22ac4b8))
+
 ## [1.9.3](https://github.com/yusufaf/sfn-diagram/compare/github-action-sfn-diagram-v1.9.2...github-action-sfn-diagram-v1.9.3) (2026-11-21)
 
 

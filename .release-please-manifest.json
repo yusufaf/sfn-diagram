@@ -1,6 +1,6 @@
 {
-  ".": "2.2.0",
-  "packages/github-action-sfn-diagram": "1.9.3",
+  ".": "2.3.0",
+  "packages/github-action-sfn-diagram": "1.10.0",
   "packages/sfn-diagram-react": "1.2.0",
   "packages/vscode-sfn-diagram": "0.4.1"
 }

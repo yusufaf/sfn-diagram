@@ -5,6 +5,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.2.0...sfn-diagram-v2.3.0) (2026-12-05)
+
+
+### Features
+
+* **ci:** read .asl.yaml and .asl.yml files in comment gitlab ([#720](https://github.com/yusufaf/sfn-diagram/issues/720)) ([a51817b](https://github.com/yusufaf/sfn-diagram/commit/a51817bbe1a34d587e1976e3f2b94d49ad41b4b4))
+
+
+### Bug Fixes
+
+* **ci:** report renamed ASL files in comment gitlab ([#724](https://github.com/yusufaf/sfn-diagram/issues/724)) ([94c53be](https://github.com/yusufaf/sfn-diagram/commit/94c53be7316b213427cff8ddce4e17688df8fac4))
+* **layout:** keep a looped-back Parallel's branches on one rank ([#715](https://github.com/yusufaf/sfn-diagram/issues/715)) ([0a3ce4e](https://github.com/yusufaf/sfn-diagram/commit/0a3ce4e3a32aaa441ab7e060c07e723bb8d503f1))
+* **layout:** keep container boxes clear of the states around them ([#717](https://github.com/yusufaf/sfn-diagram/issues/717)) ([6f9bab0](https://github.com/yusufaf/sfn-diagram/commit/6f9bab0dd6073c2e8d8d9b8f8be9c2a3319f40da))
+* **layout:** rank containers that start or end a branch ([#708](https://github.com/yusufaf/sfn-diagram/issues/708)) ([2192f81](https://github.com/yusufaf/sfn-diagram/commit/2192f81d158ddc645ba471974548a1942dc9648a))
+* **layout:** rank edges into a container through one hub node ([#711](https://github.com/yusufaf/sfn-diagram/issues/711)) ([7e4d392](https://github.com/yusufaf/sfn-diagram/commit/7e4d3922c5984639247fd2b05b820832bc1674f2)), closes [#707](https://github.com/yusufaf/sfn-diagram/issues/707)
+* quote bare substitution placeholders in linear time ([#726](https://github.com/yusufaf/sfn-diagram/issues/726)) ([8352af8](https://github.com/yusufaf/sfn-diagram/commit/8352af8e64fddef28d85f8b0ac94fe8ad68b5653))
+* read ASL files with unquoted ${...} substitution placeholders ([#723](https://github.com/yusufaf/sfn-diagram/issues/723)) ([a2bab32](https://github.com/yusufaf/sfn-diagram/commit/a2bab32f0f890aadbd26eba4a07204ede22ac4b8))
+
 ## [2.2.0](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.1.0...sfn-diagram-v2.2.0) (2026-11-27)
 
 
