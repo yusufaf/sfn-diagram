@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.1](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.3.0...sfn-diagram-v2.3.1) (2026-12-06)
+
+
+### Bug Fixes
+
+* **cli:** run the GitLab CI example from the npm package ([#729](https://github.com/yusufaf/sfn-diagram/issues/729)) ([5635d65](https://github.com/yusufaf/sfn-diagram/commit/5635d65ba62348c3beadb70ee3a43c868de4b809))
+
 ## [2.3.0](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.2.0...sfn-diagram-v2.3.0) (2026-12-05)
 
 
