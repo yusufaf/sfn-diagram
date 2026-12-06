@@ -1,5 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { LayoutDirection, ThemeOption } from 'sfn-diagram'
+import { trackRender } from './analytics'
+import type { RenderKind } from './analytics'
 import { Editor } from './Editor'
 import { Preview } from './Preview'
 import { Toolbar } from './Toolbar'
@@ -40,6 +42,20 @@ export function App() {
     }, [])
 
     const monacoTheme = theme === 'dark' ? 'vs-dark' : 'vs-light'
+
+    const sentRenderKinds = useRef(new Set<RenderKind>())
+    const handleRender = useCallback(
+        (ok: boolean) =>
+            trackRender({
+                asl,
+                format,
+                initialAsl: SAMPLES.helloWorld,
+                mode,
+                ok,
+                sent: sentRenderKinds.current,
+            }),
+        [asl, format, mode]
+    )
 
     // Selecting a sample loads both its definition and its matching execution
     // history so the overlay mode works without further editing.
@@ -92,6 +108,7 @@ export function App() {
                         format={format}
                         history={mode === 'execution' ? history : undefined}
                         layout={layout}
+                        onRender={handleRender}
                         theme={theme}
                     />
                 </div>
