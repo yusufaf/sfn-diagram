@@ -51,16 +51,17 @@ describe('trackRender', () => {
         ])
     })
 
-    it('does nothing when the tracker is not loaded', () => {
-        expect(() =>
-            trackRender({
-                asl: CUSTOM,
-                format: 'svg',
-                initialAsl: INITIAL,
-                mode: 'definition',
-                ok: true,
-                sent: new Set(),
-            })
-        ).not.toThrow()
+    it('sends a kind once the tracker loads if it was missing at first', () => {
+        const sent = new Set<RenderKind>()
+        const view = { format: 'svg', initialAsl: INITIAL, mode: 'definition', ok: true, sent }
+
+        expect(() => trackRender({ ...view, asl: CUSTOM })).not.toThrow()
+        expect(sent.size).toBe(0)
+
+        const track = vi.fn()
+        window.umami = { track }
+        trackRender({ ...view, asl: `${CUSTOM} ` })
+        expect(track).toHaveBeenCalledOnce()
+        expect(sent).toEqual(new Set(['custom']))
     })
 })

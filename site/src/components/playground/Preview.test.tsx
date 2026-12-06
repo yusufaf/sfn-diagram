@@ -37,6 +37,17 @@ describe('Preview', () => {
         expect(onRender.mock.calls).toEqual([[true], [false]])
     })
 
+    it('does not report the same result again when given a new callback', () => {
+        const first = vi.fn()
+        const second = vi.fn()
+        const { rerender } = render(
+            <Preview asl={SIMPLE_ASL} format="svg" layout="TB" onRender={first} theme="light" />
+        )
+        rerender(<Preview asl={SIMPLE_ASL} format="svg" layout="TB" onRender={second} theme="light" />)
+        expect(first).toHaveBeenCalledOnce()
+        expect(second).not.toHaveBeenCalled()
+    })
+
     it('renders a pre element containing mermaid code for mermaid format', () => {
         const { container } = render(
             <Preview asl={SIMPLE_ASL} format="mermaid" layout="TB" theme="light" />

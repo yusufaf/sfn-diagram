@@ -51,14 +51,18 @@ export interface TrackRenderParams extends RenderKindParams {
 
 /**
  * Send one `playground-render` event per kind per page load, so a visitor's typing
- * is counted once rather than once per keystroke.
+ * is counted once rather than once per keystroke. `format` and `mode` therefore
+ * describe the render that sent the event, not later ones.
+ *
+ * A kind is marked sent only once the tracker has sent it: the tracker is a
+ * `defer` script, so a visitor can act before it has loaded.
  *
  * @param params - The render, the page's initial ASL, the view options, and the kinds sent so far.
  */
 export function trackRender(params: TrackRenderParams): void {
     const { format, mode, sent, ...render } = params
     const kind = renderKind(render)
-    if (kind === null || sent.has(kind)) return
+    if (kind === null || sent.has(kind) || !window.umami) return
+    window.umami.track(PLAYGROUND_RENDER_EVENT, { format, kind, mode })
     sent.add(kind)
-    window.umami?.track(PLAYGROUND_RENDER_EVENT, { format, kind, mode })
 }

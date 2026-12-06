@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import {
     generateExecution,
     generateMermaid,
@@ -13,7 +13,7 @@ interface PreviewProps {
     /** When set, the diagram is rendered as an execution overlay for this history. */
     history?: string
     layout: LayoutDirection
-    /** Called after each render settles, with whether it produced a diagram. */
+    /** Called once per new render result, with whether it produced a diagram. */
     onRender?: (ok: boolean) => void
     theme: ThemeOption
 }
@@ -60,9 +60,13 @@ export function Preview({ asl, format, history, layout, onRender, theme }: Previ
         [asl, format, history, layout, theme]
     )
 
+    // Report each new result once. The callback is read from a ref so that a parent
+    // passing a fresh function does not report the same result again.
+    const onRenderRef = useRef(onRender)
+    onRenderRef.current = onRender
     useEffect(() => {
-        onRender?.(result.type !== 'error')
-    }, [onRender, result])
+        onRenderRef.current?.(result.type !== 'error')
+    }, [result])
 
     if (result.type === 'error') {
         return (
