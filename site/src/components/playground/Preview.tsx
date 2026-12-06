@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import {
     generateExecution,
     generateMermaid,
@@ -13,6 +13,8 @@ interface PreviewProps {
     /** When set, the diagram is rendered as an execution overlay for this history. */
     history?: string
     layout: LayoutDirection
+    /** Called after each render settles, with whether it produced a diagram. */
+    onRender?: (ok: boolean) => void
     theme: ThemeOption
 }
 
@@ -52,11 +54,15 @@ function renderDiagram(params: RenderDiagramParams): RenderResult {
     }
 }
 
-export function Preview({ asl, format, history, layout, theme }: PreviewProps) {
+export function Preview({ asl, format, history, layout, onRender, theme }: PreviewProps) {
     const result = useMemo(
         () => renderDiagram({ asl, format, history, layout, theme }),
         [asl, format, history, layout, theme]
     )
+
+    useEffect(() => {
+        onRender?.(result.type !== 'error')
+    }, [onRender, result])
 
     if (result.type === 'error') {
         return (

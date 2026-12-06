@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Preview } from './Preview'
 
 const SIMPLE_ASL = JSON.stringify({
@@ -26,6 +26,15 @@ describe('Preview', () => {
         render(<Preview asl="{" format="svg" layout="TB" theme="light" />)
         const alert = screen.getByRole('alert')
         expect(alert.textContent).toBeTruthy()
+    })
+
+    it('reports whether each render produced a diagram', () => {
+        const onRender = vi.fn()
+        const { rerender } = render(
+            <Preview asl={SIMPLE_ASL} format="svg" layout="TB" onRender={onRender} theme="light" />
+        )
+        rerender(<Preview asl="{" format="svg" layout="TB" onRender={onRender} theme="light" />)
+        expect(onRender.mock.calls).toEqual([[true], [false]])
     })
 
     it('renders a pre element containing mermaid code for mermaid format', () => {
