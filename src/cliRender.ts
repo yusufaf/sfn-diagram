@@ -158,7 +158,7 @@ function isTerraformInput(params: IsTerraformInputParams): boolean {
     );
 }
 
-/** The extensions read as YAML ASL, the same test `parseAslFile` in `src/ci/buildReport.ts` uses. */
+/** Extensions read as YAML ASL: the test `parseAslFile` in `src/ci/buildReport.ts` uses. */
 const YAML_EXTENSION = /\.ya?ml$/i;
 
 /** Parameters for {@link parseYamlAsl}. */

@@ -692,9 +692,10 @@ export function createMcpTools(params: CreateMcpToolsParams): McpTool[] {
         },
         description:
             'Draw a Step Functions definition (ASL JSON, YAML ASL by path, a ' +
-            'CloudFormation/SAM/CDK template, or Terraform) as svg, mermaid, html or png, optionally with an ' +
-            'execution history overlay. Returns the diagram, then a JSON summary. html ' +
-            'needs outputPath; mermaid is the most compact.',
+            'CloudFormation/SAM/CDK template, or Terraform) as svg, mermaid, html ' +
+            'or png, optionally with an execution history overlay. Returns the ' +
+            'diagram, then a JSON summary. html needs outputPath; mermaid is the ' +
+            'most compact.',
         inputSchema: {
             additionalProperties: false,
             properties: RENDER_PROPERTIES,
