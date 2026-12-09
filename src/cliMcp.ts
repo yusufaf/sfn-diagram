@@ -99,7 +99,8 @@ Guide: https://sfn.yusufaf.dev/guides/mcp/
 
 const INSTRUCTIONS =
     'Renders AWS Step Functions state machines as diagrams and lints them. ' +
-    'Inputs are ASL JSON, CloudFormation/SAM/CDK templates or Terraform. Prefer path ' +
+    'Inputs are ASL JSON, YAML ASL (by a .yaml/.yml path), CloudFormation/SAM/CDK ' +
+    'templates or Terraform. Prefer path ' +
     'over source for files on disk: it saves sending the text. mermaid is the most ' +
     'compact text format; html, and svg or png larger than the inline limit, need ' +
     'outputPath, which writes the file and returns a short JSON summary. Settings ' +
@@ -133,7 +134,7 @@ const DIFF_FORMATS: readonly DiagramFormat[] = ['svg', 'mermaid', 'html'];
 const DEFINITION_PROPERTIES: Record<string, unknown> = {
     path: {
         description:
-            'Definition file to read, relative to the server working directory. Pass this or source.',
+            'Definition file to read, relative to the server working directory. Pass this or source. A .yaml or .yml file that is not a template is read as YAML ASL.',
         type: 'string',
     },
     resolveCfn: {
@@ -690,10 +691,11 @@ export function createMcpTools(params: CreateMcpToolsParams): McpTool[] {
             });
         },
         description:
-            'Draw a Step Functions definition (ASL JSON, a CloudFormation/SAM/CDK ' +
-            'template, or Terraform) as svg, mermaid, html or png, optionally with an ' +
-            'execution history overlay. Returns the diagram, then a JSON summary. html ' +
-            'needs outputPath; mermaid is the most compact.',
+            'Draw a Step Functions definition (ASL JSON, YAML ASL by path, a ' +
+            'CloudFormation/SAM/CDK template, or Terraform) as svg, mermaid, html ' +
+            'or png, optionally with an execution history overlay. Returns the ' +
+            'diagram, then a JSON summary. html needs outputPath; mermaid is the ' +
+            'most compact.',
         inputSchema: {
             additionalProperties: false,
             properties: RENDER_PROPERTIES,

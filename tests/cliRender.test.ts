@@ -10,6 +10,7 @@ vi.mock('../src/exporters/renderPng', async (importOriginal) => {
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import ts from 'typescript';
+import { stringify as stringifyYaml } from 'yaml';
 import { handleRenderRequest } from '../src/cliRender';
 import type {
     HandleRenderRequestParams,
@@ -293,6 +294,116 @@ describe('handleRenderRequest: input detection and lint', () => {
         expect(response.kind).toBe('error');
         expect(response.warnings).toHaveLength(1);
         expect(response.warnings[0]).toMatch(/^Expression format\(/);
+    });
+});
+
+describe('handleRenderRequest: plain YAML ASL', () => {
+    const yamlAsl = 'StartAt: Hello\nStates:\n  Hello:\n    Type: Pass\n    End: true\n';
+    const jsonTwin = JSON.stringify({
+        StartAt: 'Hello',
+        States: { Hello: { End: true, Type: 'Pass' } },
+    });
+
+    it.each(['flow.asl.yaml', 'flow.asl.yml', 'FLOW.ASL.YAML', 'machine.yaml'])(
+        'reads %s as YAML ASL',
+        async (path) => {
+            const response = await handleRenderRequest(
+                request({
+                    definition: input(yamlAsl, { path }),
+                    options: { format: 'mermaid' },
+                }),
+            );
+            expect(response).toEqual({
+                diff: null,
+                execution: null,
+                kind: 'render',
+                output: generateMermaid({
+                    aslDefinition: jsonTwin,
+                    catchHandling: 'show',
+                    layout: 'TB',
+                    theme: 'light',
+                }).code,
+                warnings: [],
+            });
+        },
+    );
+
+    it('lints a YAML ASL file', async () => {
+        const response = await handleRenderRequest(
+            request({
+                definition: input(yamlAsl, { path: 'flow.asl.yaml' }),
+                mode: 'lint',
+            }),
+        );
+        expect(response).toEqual({ diagnostics: [], kind: 'lint', warnings: [] });
+    });
+
+    it('reads a YAML --diff baseline', async () => {
+        const response = await handleRenderRequest(
+            request({
+                baseline: input(stringifyYaml(JSON.parse(simpleText)), {
+                    path: 'base.asl.yaml',
+                }),
+                definition: input(withLegacyText),
+                options: { format: 'mermaid' },
+            }),
+        );
+        expect(response.kind).toBe('render');
+        if (response.kind !== 'render') return;
+        expect(response.diff?.added).toEqual(['Legacy']);
+        expect(response.diff?.removed).toEqual([]);
+    });
+
+    it('still resolves a YAML template given by a .yaml path', async () => {
+        const path = join(fixtures, 'cfn', 'cfn-template.yaml');
+        const response = await handleRenderRequest(
+            request({
+                definition: input(readFixture('cfn', 'cfn-template.yaml'), { path }),
+                mode: 'lint',
+            }),
+        );
+        expect(response).toEqual({ diagnostics: [], kind: 'lint', warnings: [] });
+    });
+
+    it('reports invalid YAML on one line, with its line number', async () => {
+        const response = await handleRenderRequest(
+            request({
+                definition: input('StartAt: A\nStates: [\n', { path: 'bad.asl.yaml' }),
+                mode: 'lint',
+            }),
+        );
+        expect(response.kind).toBe('error');
+        if (response.kind !== 'error') return;
+        expect(response.message).toMatch(/^ASL definition is not valid YAML: /);
+        expect(response.message).toContain('line 3');
+        expect(response.message).not.toContain('\n');
+        expect(response.message).not.toMatch(/:$/);
+    });
+
+    it.each(['', '- a\n', 'just text\n'])(
+        'refuses YAML that is not a mapping: %j',
+        async (source) => {
+            const response = await handleRenderRequest(
+                request({ definition: input(source, { path: 'x.asl.yaml' }) }),
+            );
+            expect(response.kind).toBe('error');
+            if (response.kind !== 'error') return;
+            expect(response.message).toBe('ASL definition is not a YAML mapping');
+        },
+    );
+
+    it('keeps a .json path on the JSON parser', async () => {
+        const response = await handleRenderRequest(
+            request({
+                definition: input(yamlAsl, { path: 'flow.asl.json' }),
+                mode: 'lint',
+            }),
+        );
+        expect(response.kind).toBe('lint');
+        if (response.kind !== 'lint') return;
+        expect(
+            response.diagnostics.map((diagnostic) => diagnostic.code),
+        ).toEqual(['invalid-json']);
     });
 });
 

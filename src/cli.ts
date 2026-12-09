@@ -353,6 +353,10 @@ Notes:
   take a single input. A failing input does not stop the batch; the run exits 1 if
   any failed.
 
+  A file ending .yaml or .yml is read as YAML ASL unless it is a CloudFormation/SAM
+  template, as the GitHub Action and comment gitlab read it; other ASL files and
+  stdin are read as JSON.
+
   A directory with a manifest.json is read as a CDK cloud assembly (cdk.out): every
   state machine in its stacks, its Stages and their nested stacks becomes one input,
   written to <out-dir>/<construct path, with / as .>.<ext>, such as
@@ -388,6 +392,7 @@ Examples:
   sfn-diagram state.asl.json --format mermaid > diagram.mmd
   cat state.asl.json | sfn-diagram - --format png -o diagram.png
   sfn-diagram state.asl.json --format html -o diagram.html
+  sfn-diagram state.asl.yaml -o diagram.svg
   sfn-diagram state.asl.json --show-icons --icon-position top -o diagram.svg
   sfn-diagram head.asl.json --diff base.asl.json --format mermaid > diff.mmd
   sfn-diagram state.asl.json --execution history.json -o run.svg

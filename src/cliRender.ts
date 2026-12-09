@@ -1,3 +1,4 @@
+import { parse as parseYaml } from 'yaml';
 import { extractAslFromTemplate } from './cfn';
 import { isStateMachineTemplate } from './cfn/extract';
 import type { ResolvedCliOptions } from './cliOptions';
@@ -11,6 +12,7 @@ import type { LayoutCache } from './layout';
 import { lintAsl } from './lint';
 import { extractAslFromTerraform } from './terraform';
 import { TERRAFORM_EXTENSIONS, isTerraformConfig } from './terraform/extract';
+import { stripBom } from './utils/bom';
 import type {
     AslDefinition,
     DiagramFormat,
@@ -34,8 +36,9 @@ export const OVERLAY_FORMATS: readonly DiagramFormat[] = [
 export interface RenderDefinitionInput {
     /**
      * The file name the text came from, or `null` for stdin and live sources. Only the name
-     * is read (`.tf` / `.tf.json` mean Terraform; a CDK `<stack>.template.json` names the
-     * asset manifest `readFile` is asked for); nothing is opened here.
+     * is read (`.tf` / `.tf.json` mean Terraform; a `.yaml` / `.yml` file that is not a
+     * template is read as YAML ASL; a CDK `<stack>.template.json` names the asset manifest
+     * `readFile` is asked for); nothing is opened here.
      */
     path: string | null;
     /**
@@ -54,7 +57,7 @@ export interface RenderDefinitionInput {
     resolveCfn: boolean;
     /** The resource to extract when the template or configuration declares several. */
     resource: string | null;
-    /** The raw text: ASL JSON, a template, or a Terraform configuration. */
+    /** The raw text: ASL JSON or YAML, a template, or a Terraform configuration. */
     source: string;
 }
 
@@ -155,14 +158,48 @@ function isTerraformInput(params: IsTerraformInputParams): boolean {
     );
 }
 
+/** Extensions read as YAML ASL: the test `parseAslFile` in `src/ci/buildReport.ts` uses. */
+const YAML_EXTENSION = /\.ya?ml$/i;
+
+/** Parameters for {@link parseYamlAsl}. */
+interface ParseYamlAslParams {
+    /** The file's text. */
+    source: string;
+}
+
 /**
- * Turn a raw file body into something the generators accept: a Terraform configuration or a
- * CloudFormation/SAM/CDK template is unwrapped to its ASL definition, anything else is passed
- * through as-is. Terraform is checked first, so `resolveCfn` on a `.tf` file still reads it
- * as Terraform. A template's local SAM `DefinitionUri` or CDK `DefinitionS3Location` asset
- * is read through the input's `readFile` when it has one.
+ * Read a `.yaml`/`.yml` file that is not a template as ASL, with the parser options the CI
+ * path's `parseAslFile` uses, so the CLI and the GitHub Action agree on what a valid file
+ * is. Validating the definition is left to the generators, as for JSON.
  *
- * @throws When a template or configuration has no usable state machine.
+ * @throws When the text is not valid YAML (one line, with the parser's line and column), or
+ * its top level is not a mapping.
+ */
+function parseYamlAsl(params: ParseYamlAslParams): AslDefinition {
+    const { source } = params;
+    let parsed: unknown;
+    try {
+        parsed = parseYaml(stripBom(source), { logLevel: 'error' });
+    } catch (error) {
+        const reason = errorMessage(error).split('\n', 1)[0].replace(/:$/, '');
+        throw new Error(`ASL definition is not valid YAML: ${reason}`, { cause: error });
+    }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+        throw new Error('ASL definition is not a YAML mapping');
+    }
+    return parsed as AslDefinition;
+}
+
+/**
+ * Turn a raw file body into something the generators accept. In order: a Terraform
+ * configuration or a CloudFormation/SAM/CDK template is unwrapped to its ASL definition, a
+ * `.yaml`/`.yml` file is read as YAML ASL, and anything else is passed through as-is for the
+ * JSON parser. Terraform is checked first, so `resolveCfn` on a `.tf` file still reads it as
+ * Terraform. A template's local SAM `DefinitionUri` or CDK `DefinitionS3Location` asset is
+ * read through the input's `readFile` when it has one.
+ *
+ * @throws When a template or configuration has no usable state machine, or a YAML ASL file
+ * does not parse to a mapping.
  */
 function resolveDefinition(input: RenderDefinitionInput): ResolvedDefinition {
     const { path, readFile, resolveCfn, resource, source } = input;
@@ -174,6 +211,9 @@ function resolveDefinition(input: RenderDefinitionInput): ResolvedDefinition {
         return { definition: aslDefinition, warnings };
     }
     if (!resolveCfn && !isStateMachineTemplate({ source })) {
+        if (path !== null && YAML_EXTENSION.test(path)) {
+            return { definition: parseYamlAsl({ source }), warnings: [] };
+        }
         return { definition: source, warnings: [] };
     }
     const { aslDefinition, warnings } = extractAslFromTemplate({

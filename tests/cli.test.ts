@@ -1684,6 +1684,39 @@ describe('CFN template input', () => {
         expect(stdoutData).toContain('Go');
     });
 
+    /** A plain YAML ASL definition: `first`, then `second` when given. */
+    const yamlAsl = (first: string, second?: string): string =>
+        [
+            `StartAt: ${first}`,
+            'States:',
+            `  ${first}:`,
+            '    Type: Pass',
+            ...(second === undefined ? ['    End: true'] : [`    Next: ${second}`]),
+            ...(second === undefined ? [] : [`  ${second}:`, '    Type: Succeed']),
+            '',
+        ].join('\n');
+
+    it.each(['flow.asl.yaml', 'flow.asl.yml'])(
+        'renders a plain YAML ASL file: %s',
+        async (name) => {
+            const inputPath = writeTemplate(name, yamlAsl('Hello'));
+            expect(await run([inputPath, '--format', 'mermaid'])).toBe(0);
+            expect(stdoutData).toContain('Hello');
+
+            const output = join(tempDir, 'out.svg');
+            expect(await run([inputPath, '-o', output])).toBe(0);
+            expect(readFileSync(output, 'utf-8')).toContain('<svg');
+        },
+    );
+
+    it('diffs a YAML ASL head against a YAML baseline', async () => {
+        const head = writeTemplate('head.asl.yaml', yamlAsl('Hello', 'Bye'));
+        const base = writeTemplate('base.asl.yml', yamlAsl('Hello'));
+        const code = await run([head, '--diff', base, '--format', 'mermaid']);
+        expect(code).toBe(0);
+        expect(stdoutData).toContain('class Bye diffAdded');
+    });
+
     it('reads a SAM DefinitionUri file from an auto-detected YAML template', async () => {
         const code = await run([
             join(__dirname, 'fixtures', 'cfn', 'sam-definition-uri.yaml'),
@@ -6354,6 +6387,26 @@ describe('--watch', () => {
             `      DefinitionUri: ${definitionUri}`,
             '',
         ].join('\n');
+
+    /** {@link passMachine} as YAML ASL. */
+    const passMachineYaml = (state: string): string =>
+        `StartAt: ${state}\nStates:\n  ${state}:\n    Type: Pass\n    End: true\n`;
+
+    it('re-renders a plain YAML ASL file when it changes', async () => {
+        const file = join(tempDir, 'flow.asl.yaml');
+        const output = join(tempDir, 'out.svg');
+        writeFileSync(file, passMachineYaml('First'), 'utf-8');
+
+        const watching = run([file, '--watch', '-o', output]);
+        await waitFor(() => existsSync(output));
+        expect(readFileSync(output, 'utf-8')).toContain('First');
+
+        writeFileSync(file, passMachineYaml('Second'), 'utf-8');
+        await waitFor(() => readFileSync(output, 'utf-8').includes('Second'));
+
+        process.emit('SIGINT');
+        expect(await watching).toBe(0);
+    }, 20_000);
 
     it('re-renders a SAM template when its DefinitionUri file changes', async () => {
         const template = join(tempDir, 'template.yaml');

@@ -394,7 +394,8 @@ own they still exit 0. See [Linting](/guides/cli/#linting) for the full rule lis
 
 | Message | Cause | Fix |
 |---|---|---|
-| `ASL definition is not valid JSON` | A file that isn't a template with a state machine resource, or a YAML template that doesn't parse (for example a duplicate key) | Add `--resolve-cfn` to see the template or YAML error, or read the file in `cdk.out/` |
+| `ASL definition is not valid JSON` | A JSON file or stdin that isn't a template with a state machine resource | Add `--resolve-cfn` to see the template error, or read the file in `cdk.out/` |
+| `ASL definition is not valid YAML: …` or `ASL definition missing required field: StartAt` on a `.yaml`/`.yml` file | The file wasn't detected as a template (it doesn't parse, for example a duplicate key, or it has no state machine resource), so it was read as YAML ASL | Add `--resolve-cfn` to see the template error |
 | `Template has multiple state machines: …` | More than one state machine in the template | Pass a listed logical ID or construct path with `--resource` |
 | `Resource '…' is not a state machine` | The `--resource` value matches no state machine's logical ID or construct path | Pick one from the `Found:` list, which shows each construct path next to its logical ID |
 | `Resource '…' matches more than one state machine` | The value, often the end of a path, fits several state machines | Pass a longer path, such as `Orders/Workflow`, or the logical ID |

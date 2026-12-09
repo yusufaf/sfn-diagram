@@ -5,7 +5,7 @@ sidebar:
   label: HTTP server
 ---
 
-`sfn-diagram serve` starts an HTTP server that renders and lints state machine definitions. A long-running service in Python, Go, Java or anything else can then draw diagrams with one `POST`, instead of starting a CLI process per diagram. It uses the same renderer, options and config file as the [command line](/guides/cli/), and accepts the same inputs: ASL JSON, CloudFormation/SAM/CDK templates, or Terraform.
+`sfn-diagram serve` starts an HTTP server that renders and lints state machine definitions. A long-running service in Python, Go, Java or anything else can then draw diagrams with one `POST`, instead of starting a CLI process per diagram. It uses the same renderer, options and config file as the [command line](/guides/cli/), and accepts these inputs: ASL JSON, CloudFormation/SAM/CDK templates, or Terraform. YAML ASL is read only from a `.yaml`/`.yml` file path (the command line or MCP `path`), which a request body doesn't have.
 
 It is new in 2.1.0 and needs no extra dependencies.
 
