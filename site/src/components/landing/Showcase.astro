@@ -52,13 +52,13 @@ function formatSeconds(ms: number): string {
                         {(scene.key === 'render' || scene.key === 'template') && (
                             <>
                                 <p class="source-name">{scene.source.title}</p>
-                                <div class="source-code">
+                                <div class="source-code" tabindex="0">
                                     <Code code={scene.source.code} lang={scene.source.lang} frame="none" />
                                 </div>
                             </>
                         )}
                         {scene.key === 'diff' && (
-                            <div class="summary">
+                            <div class="summary" tabindex="0">
                                 <p class="summary-lede">
                                     Two revisions of <code>order.asl.json</code>, merged into one drawing. The GitHub
                                     Action posts this on the pull request that makes the change.
@@ -86,7 +86,7 @@ function formatSeconds(ms: number): string {
                             </div>
                         )}
                         {scene.key === 'execution' && (
-                            <div class="summary">
+                            <div class="summary" tabindex="0">
                                 <p class="summary-lede">
                                     One run's <code>GetExecutionHistory</code>, painted onto the definition: the path it
                                     took, how long each state ran, and where it stopped.
@@ -156,7 +156,7 @@ function formatSeconds(ms: number): string {
 {/* Runs as the parser reaches it, so a visitor with JavaScript never sees the
     stacked fallback collapse into tabs once the module script loads. */}
 <script is:inline>
-    document.currentScript.previousElementSibling.classList.add('is-tabbed')
+    document.querySelector('.showcase')?.classList.add('is-tabbed')
 </script>
 
 <script>

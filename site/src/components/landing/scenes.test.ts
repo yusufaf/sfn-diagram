@@ -9,6 +9,17 @@ function sceneByKey<Key extends Scene['key']>(key: Key): Scene & { key: Key } {
     return scene as Scene & { key: Key }
 }
 
+/** Fills of any opaque rectangle covering the whole drawing, which would hide the sheet's grid. */
+function backgroundFills(svg: string): string[] {
+    const width = /^<svg [^>]*width="([\d.]+)"/.exec(svg)?.[1]
+    const height = /^<svg [^>]*height="([\d.]+)"/.exec(svg)?.[1]
+    return [...svg.matchAll(/<rect [^>]*>/g)]
+        .map(([rect]) => rect)
+        .filter((rect) => rect.includes(`width="${width}"`) && rect.includes(`height="${height}"`))
+        .map((rect) => /fill="([^"]*)"/i.exec(rect)?.[1] ?? '')
+        .filter((fill) => !['none', 'transparent'].includes(fill.toLowerCase()))
+}
+
 describe('buildScenes', () => {
     it('builds the four showcase tabs in order', () => {
         expect(scenes.map((scene) => scene.key)).toEqual(['render', 'diff', 'execution', 'template'])
@@ -19,8 +30,8 @@ describe('buildScenes', () => {
             expect(scene.diagram.light).toMatch(/^<svg /)
             expect(scene.diagram.dark).toMatch(/^<svg /)
             expect(scene.diagram.light).not.toBe(scene.diagram.dark)
-            expect(scene.diagram.light).not.toContain('fill="#ffffff"')
-            expect(scene.diagram.dark).not.toContain('fill="#1e1e1e"')
+            expect(backgroundFills(scene.diagram.light)).toEqual([])
+            expect(backgroundFills(scene.diagram.dark)).toEqual([])
         }
     })
 

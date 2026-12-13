@@ -35,6 +35,7 @@ const COMMAND = 'npx sfn-diagram order.asl.json -o order.svg'
 
 <script>
     document.querySelectorAll<HTMLButtonElement>('[data-copy-target]').forEach((button) => {
+        let resetTimer: ReturnType<typeof setTimeout> | undefined
         button.addEventListener('click', async () => {
             const target = document.getElementById(button.dataset.copyTarget ?? '')
             if (!target?.textContent) return
@@ -45,7 +46,8 @@ const COMMAND = 'npx sfn-diagram order.asl.json -o order.svg'
                 button.textContent = 'Press Ctrl+C'
                 getSelection()?.selectAllChildren(target)
             }
-            setTimeout(() => (button.textContent = 'Copy'), 2000)
+            clearTimeout(resetTimer)
+            resetTimer = setTimeout(() => (button.textContent = 'Copy'), 2000)
         })
     })
 </script>
