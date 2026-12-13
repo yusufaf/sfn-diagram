@@ -1,0 +1,58 @@
+---
+interface Format {
+    name: string
+    note: string
+}
+
+const INPUTS: Format[] = [
+    { name: 'ASL', note: 'JSON or YAML, the definition itself' },
+    { name: 'CloudFormation', note: 'Definition, DefinitionString or DefinitionS3Location' },
+    { name: 'SAM', note: 'AWS::Serverless::StateMachine, including DefinitionUri' },
+    { name: 'CDK', note: 'a synthesized cdk.out cloud assembly' },
+    { name: 'Terraform', note: 'aws_sfn_state_machine in .tf or .tf.json' },
+    { name: 'Live AWS', note: 'a state machine ARN, through the AWS SDK' },
+]
+
+const OUTPUTS: Format[] = [
+    { name: 'SVG', note: 'built without a DOM, themable, accessible' },
+    { name: 'Mermaid', note: 'renders in GitHub and GitLab Markdown' },
+    { name: 'HTML', note: 'one self-contained, interactive file' },
+    { name: 'PNG', note: 'for slides, wikis and tickets' },
+]
+---
+
+<section class="band io" aria-labelledby="io-heading">
+    <div class="band-intro">
+        <h2 id="io-heading">Reads what you already have</h2>
+        <p>No export step and no hand-drawn boxes. Point it at the file your deploy uses.</p>
+    </div>
+    <div class="io-schedule">
+        <div class="io-column">
+            <h3>Reads</h3>
+            <dl>
+                {
+                    INPUTS.map((format) => (
+                        <div>
+                            <dt>{format.name}</dt>
+                            <dd>{format.note}</dd>
+                        </div>
+                    ))
+                }
+            </dl>
+        </div>
+        <div class="io-arrow" aria-hidden="true"></div>
+        <div class="io-column">
+            <h3>Writes</h3>
+            <dl>
+                {
+                    OUTPUTS.map((format) => (
+                        <div>
+                            <dt>{format.name}</dt>
+                            <dd>{format.note}</dd>
+                        </div>
+                    ))
+                }
+            </dl>
+        </div>
+    </div>
+</section>

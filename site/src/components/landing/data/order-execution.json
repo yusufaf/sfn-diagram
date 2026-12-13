@@ -1,0 +1,30 @@
+{
+  "events": [
+    { "id": 1, "previousEventId": 0, "type": "ExecutionStarted", "timestamp": "2026-11-30T09:14:02.000Z" },
+    { "id": 2, "previousEventId": 1, "type": "TaskStateEntered", "timestamp": "2026-11-30T09:14:02.040Z", "stateEnteredEventDetails": { "name": "ValidateOrder" } },
+    { "id": 3, "previousEventId": 2, "type": "TaskScheduled", "timestamp": "2026-11-30T09:14:02.050Z" },
+    { "id": 4, "previousEventId": 3, "type": "TaskStarted", "timestamp": "2026-11-30T09:14:02.090Z" },
+    { "id": 5, "previousEventId": 4, "type": "TaskSucceeded", "timestamp": "2026-11-30T09:14:02.310Z" },
+    { "id": 6, "previousEventId": 5, "type": "TaskStateExited", "timestamp": "2026-11-30T09:14:02.320Z", "stateExitedEventDetails": { "name": "ValidateOrder" } },
+    { "id": 7, "previousEventId": 6, "type": "ChoiceStateEntered", "timestamp": "2026-11-30T09:14:02.330Z", "stateEnteredEventDetails": { "name": "CheckStock" } },
+    { "id": 8, "previousEventId": 7, "type": "ChoiceStateExited", "timestamp": "2026-11-30T09:14:02.340Z", "stateExitedEventDetails": { "name": "CheckStock" } },
+    { "id": 9, "previousEventId": 8, "type": "TaskStateEntered", "timestamp": "2026-11-30T09:14:02.350Z", "stateEnteredEventDetails": { "name": "ChargePayment" } },
+    { "id": 10, "previousEventId": 9, "type": "TaskScheduled", "timestamp": "2026-11-30T09:14:02.360Z" },
+    { "id": 11, "previousEventId": 10, "type": "TaskStarted", "timestamp": "2026-11-30T09:14:02.400Z" },
+    { "id": 12, "previousEventId": 11, "type": "TaskFailed", "timestamp": "2026-11-30T09:14:02.900Z", "taskFailedEventDetails": { "error": "Payments.Throttled" } },
+    { "id": 13, "previousEventId": 12, "type": "TaskScheduled", "timestamp": "2026-11-30T09:14:04.900Z" },
+    { "id": 14, "previousEventId": 13, "type": "TaskStarted", "timestamp": "2026-11-30T09:14:04.950Z" },
+    { "id": 15, "previousEventId": 14, "type": "TaskSucceeded", "timestamp": "2026-11-30T09:14:05.600Z" },
+    { "id": 16, "previousEventId": 15, "type": "TaskStateExited", "timestamp": "2026-11-30T09:14:05.610Z", "stateExitedEventDetails": { "name": "ChargePayment" } },
+    { "id": 17, "previousEventId": 16, "type": "TaskStateEntered", "timestamp": "2026-11-30T09:14:05.620Z", "stateEnteredEventDetails": { "name": "ShipOrder" } },
+    { "id": 18, "previousEventId": 17, "type": "TaskScheduled", "timestamp": "2026-11-30T09:14:05.630Z" },
+    { "id": 19, "previousEventId": 18, "type": "TaskStarted", "timestamp": "2026-11-30T09:14:05.680Z" },
+    { "id": 20, "previousEventId": 19, "type": "TaskSucceeded", "timestamp": "2026-11-30T09:14:06.420Z" },
+    { "id": 21, "previousEventId": 20, "type": "TaskStateExited", "timestamp": "2026-11-30T09:14:06.430Z", "stateExitedEventDetails": { "name": "ShipOrder" } },
+    { "id": 22, "previousEventId": 21, "type": "TaskStateEntered", "timestamp": "2026-11-30T09:14:06.440Z", "stateEnteredEventDetails": { "name": "NotifyCustomer" } },
+    { "id": 23, "previousEventId": 22, "type": "TaskScheduled", "timestamp": "2026-11-30T09:14:06.450Z" },
+    { "id": 24, "previousEventId": 23, "type": "TaskStarted", "timestamp": "2026-11-30T09:14:06.480Z" },
+    { "id": 25, "previousEventId": 24, "type": "TaskFailed", "timestamp": "2026-11-30T09:14:06.700Z", "taskFailedEventDetails": { "error": "SNS.AuthorizationErrorException", "cause": "Not authorized to publish to order-events" } },
+    { "id": 26, "previousEventId": 25, "type": "ExecutionFailed", "timestamp": "2026-11-30T09:14:06.710Z", "executionFailedEventDetails": { "error": "SNS.AuthorizationErrorException", "cause": "Not authorized to publish to order-events" } }
+  ]
+}

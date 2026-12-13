@@ -1,0 +1,53 @@
+---
+import '@fontsource/ibm-plex-mono/latin-400.css'
+import '@fontsource/ibm-plex-mono/latin-500.css'
+import '@fontsource/ibm-plex-sans/latin-400.css'
+import '@fontsource/ibm-plex-sans/latin-500.css'
+import '@fontsource/ibm-plex-sans/latin-600.css'
+import plexSans400 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url'
+import plexSans600 from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2?url'
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+import GalleryRow from '../components/landing/GalleryRow.astro'
+import Hero from '../components/landing/Hero.astro'
+import InputsOutputs from '../components/landing/InputsOutputs.astro'
+import Install from '../components/landing/Install.astro'
+import RunsIn from '../components/landing/RunsIn.astro'
+import '../styles/landing.css'
+
+// The hero's headline and lede are the largest paint; fetch their faces with the HTML
+// instead of after the stylesheet asks for them.
+const preloadFont = (href: string) => ({
+    attrs: { as: 'font', crossorigin: 'anonymous', href, rel: 'preload', type: 'font/woff2' },
+    tag: 'link' as const,
+})
+---
+
+<StarlightPage
+    frontmatter={{
+        description:
+            'Generate SVG, Mermaid, HTML, and PNG diagrams from AWS Step Functions ASL definitions, CloudFormation/CDK templates, Terraform configs, or live AWS state machines.',
+        head: [preloadFont(plexSans400), preloadFont(plexSans600)],
+        // The page-actions menu offers this page as Markdown, and there is none.
+        pageActions: false,
+        pagefind: false,
+        tableOfContents: false,
+        template: 'splash',
+        title: 'Step Functions diagrams',
+    }}
+    hasSidebar={false}
+>
+    <div class="landing not-content">
+        <Hero />
+        <RunsIn />
+        <InputsOutputs />
+        <GalleryRow />
+        <Install />
+        <footer class="landing-footer">
+            <span>MIT licensed</span>
+            <a href="https://github.com/yusufaf/sfn-diagram">GitHub</a>
+            <a href="https://www.npmjs.com/package/sfn-diagram">npm</a>
+            <a href="https://jsr.io/@yusufaf/sfn-diagram">JSR</a>
+            <a href="/introduction/">Documentation</a>
+        </footer>
+    </div>
+</StarlightPage>

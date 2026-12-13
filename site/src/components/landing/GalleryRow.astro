@@ -1,0 +1,44 @@
+---
+interface GalleryItem {
+    alt: string
+    caption: string
+    slug: string
+}
+
+const ITEMS: GalleryItem[] = [
+    { alt: 'A Choice state branching into two paths', caption: 'Choice', slug: 'choice' },
+    { alt: 'A Parallel state running two branches concurrently', caption: 'Parallel', slug: 'parallel' },
+    {
+        alt: 'A Distributed Map with ItemReader and ResultWriter',
+        caption: 'Distributed Map',
+        slug: 'distributed-map',
+    },
+    { alt: 'Catch blocks rendered as dashed error edges', caption: 'Catch', slug: 'error-handling' },
+]
+---
+
+<section class="band gallery-band" aria-labelledby="gallery-heading">
+    <div class="band-intro">
+        <h2 id="gallery-heading">Every state type, laid out for you</h2>
+        <p>
+            Choice, Parallel, Map, Distributed Map, Retry and Catch each get their own shape. <a href="/guides/gallery/"
+                >See the gallery</a
+            >.
+        </p>
+    </div>
+    <ul class="gallery-strip">
+        {
+            ITEMS.map((item) => (
+                <li>
+                    <a href="/guides/gallery/">
+                        <span class="gallery-thumb">
+                            <img class="theme-light" src={`/gallery/${item.slug}-light.svg`} alt={item.alt} loading="lazy" />
+                            <img class="theme-dark" src={`/gallery/${item.slug}-dark.svg`} alt={item.alt} loading="lazy" />
+                        </span>
+                        <span class="gallery-caption">{item.caption}</span>
+                    </a>
+                </li>
+            ))
+        }
+    </ul>
+</section>
