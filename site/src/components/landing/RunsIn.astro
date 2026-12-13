@@ -1,0 +1,70 @@
+---
+interface Place {
+    description: string
+    hint: string
+    href: string
+    name: string
+}
+
+const PLACES: Place[] = [
+    {
+        description: 'Render, diff, overlay a run, or watch a file while you edit it.',
+        hint: 'npx sfn-diagram',
+        href: '/guides/cli/',
+        name: 'Command line',
+    },
+    {
+        description: 'A diagram preview inside VS Code, Cursor, Windsurf and VSCodium.',
+        hint: 'yusufaf.vscode-sfn-diagram',
+        href: '/ecosystem/vscode/',
+        name: 'VS Code',
+    },
+    {
+        description: 'Comments a before-and-after diagram on every pull request that changes a workflow.',
+        hint: 'uses: yusufaf/sfn-diagram-action@v1',
+        href: '/ecosystem/github-action/',
+        name: 'GitHub Actions',
+    },
+    {
+        description: 'The same diagram comment on merge requests, from one CI job.',
+        hint: 'sfn-diagram comment gitlab',
+        href: '/ecosystem/gitlab/',
+        name: 'GitLab CI',
+    },
+    {
+        description: 'A component for SVG, Mermaid or the interactive viewer.',
+        hint: '<SfnDiagram />',
+        href: '/ecosystem/react/',
+        name: 'React',
+    },
+    {
+        description: 'A custom element for Vue, Svelte, Angular or plain HTML.',
+        hint: '<sfn-diagram>',
+        href: '/ecosystem/web-component/',
+        name: 'Web component',
+    },
+]
+---
+
+<section class="band runs-in" aria-labelledby="runs-in-heading">
+    <div class="band-intro">
+        <h2 id="runs-in-heading">Wherever the definition lives</h2>
+        <p>
+            The AWS console draws a state machine once it is deployed. sfn-diagram draws it from the file, before
+            anything ships.
+        </p>
+    </div>
+    <ul class="place-list">
+        {
+            PLACES.map((place) => (
+                <li>
+                    <a href={place.href}>
+                        <span class="place-name">{place.name}</span>
+                        <span class="place-description">{place.description}</span>
+                        <code class="place-hint">{place.hint}</code>
+                    </a>
+                </li>
+            ))
+        }
+    </ul>
+</section>

@@ -1,0 +1,203 @@
+---
+import { Code } from '@astrojs/starlight/components'
+import { buildScenes, LIBRARY_VERSION, type Scene } from './scenes'
+
+const scenes: Scene[] = buildScenes()
+
+const COMMANDS: Record<Scene['key'], string> = {
+    diff: 'npx sfn-diagram order.asl.json --diff order-before.asl.json',
+    execution: 'npx sfn-diagram order.asl.json --execution history.json',
+    render: 'npx sfn-diagram order.asl.json -o order.svg',
+    template: 'npx sfn-diagram template.yaml -o thumbnails.svg',
+}
+
+function formatSeconds(ms: number): string {
+    return `${(ms / 1000).toFixed(2)} s`
+}
+---
+
+<section class="showcase" aria-label="Examples of what sfn-diagram draws" data-pagefind-ignore>
+    <div class="showcase-tabs" role="tablist" aria-label="Example">
+        {
+            scenes.map((scene, index) => (
+                <button
+                    type="button"
+                    role="tab"
+                    id={`showcase-tab-${scene.key}`}
+                    aria-controls={`showcase-panel-${scene.key}`}
+                    aria-selected={index === 0 ? 'true' : 'false'}
+                    tabindex={index === 0 ? 0 : -1}
+                    data-scene={scene.key}
+                >
+                    <span class="tab-index">{String(index + 1).padStart(2, '0')}</span>
+                    {scene.label}
+                </button>
+            ))
+        }
+    </div>
+
+    {
+        scenes.map((scene, index) => (
+            <div
+                class="showcase-panel"
+                role="tabpanel"
+                id={`showcase-panel-${scene.key}`}
+                aria-labelledby={`showcase-tab-${scene.key}`}
+                data-scene={scene.key}
+                data-active={index === 0 ? 'true' : undefined}
+            >
+                <h2 class="panel-heading">{scene.label}</h2>
+                <div class="panel-body">
+                    <div class="panel-source">
+                        {(scene.key === 'render' || scene.key === 'template') && (
+                            <>
+                                <p class="source-name">{scene.source.title}</p>
+                                <div class="source-code">
+                                    <Code code={scene.source.code} lang={scene.source.lang} frame="none" />
+                                </div>
+                            </>
+                        )}
+                        {scene.key === 'diff' && (
+                            <div class="summary">
+                                <p class="summary-lede">
+                                    Two revisions of <code>order.asl.json</code>, merged into one drawing. The GitHub
+                                    Action posts this on the pull request that makes the change.
+                                </p>
+                                <dl class="change-list">
+                                    {scene.changes.added.map((name) => (
+                                        <div class="change" data-change="added">
+                                            <dt>Added</dt>
+                                            <dd>{name}</dd>
+                                        </div>
+                                    ))}
+                                    {scene.changes.modified.map((name) => (
+                                        <div class="change" data-change="modified">
+                                            <dt>Modified</dt>
+                                            <dd>{name}</dd>
+                                        </div>
+                                    ))}
+                                    {scene.changes.removed.map((name) => (
+                                        <div class="change" data-change="removed">
+                                            <dt>Removed</dt>
+                                            <dd>{name}</dd>
+                                        </div>
+                                    ))}
+                                </dl>
+                            </div>
+                        )}
+                        {scene.key === 'execution' && (
+                            <div class="summary">
+                                <p class="summary-lede">
+                                    One run's <code>GetExecutionHistory</code>, painted onto the definition: the path it
+                                    took, how long each state ran, and where it stopped.
+                                </p>
+                                <dl class="run-facts">
+                                    <div>
+                                        <dt>Status</dt>
+                                        <dd data-status={scene.run.status}>{scene.run.status}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Duration</dt>
+                                        <dd>{formatSeconds(scene.run.durationMs)}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Stopped at</dt>
+                                        <dd>{scene.run.failedState}</dd>
+                                    </div>
+                                    <div>
+                                        <dt>Error</dt>
+                                        <dd class="run-error">{scene.run.error}</dd>
+                                    </div>
+                                </dl>
+                                <ol class="run-path" aria-label="States the run entered, in order">
+                                    {scene.run.path.map((name) => (
+                                        <li data-failed={name === scene.run.failedState ? 'true' : undefined}>{name}</li>
+                                    ))}
+                                </ol>
+                            </div>
+                        )}
+                        <p class="source-command">
+                            <span class="prompt" aria-hidden="true">$</span>
+                            <code>{COMMANDS[scene.key]}</code>
+                        </p>
+                    </div>
+                    <figure class="panel-diagram">
+                        <div
+                            class="diagram-frame"
+                            style={`max-height: ${scene.diagram.height}px; max-width: ${scene.diagram.width}px`}
+                        >
+                            <div class="diagram-svg theme-light" set:html={scene.diagram.light} />
+                            <div class="diagram-svg theme-dark" set:html={scene.diagram.dark} />
+                        </div>
+                    </figure>
+                </div>
+                <dl class="title-block">
+                    <div>
+                        <dt>Sheet</dt>
+                        <dd>
+                            {index + 1} of {scenes.length}
+                        </dd>
+                    </div>
+                    {scene.titleBlock.map((field) => (
+                        <div>
+                            <dt>{field.label}</dt>
+                            <dd>{field.value}</dd>
+                        </div>
+                    ))}
+                    <div>
+                        <dt>Drawn by</dt>
+                        <dd>sfn-diagram {LIBRARY_VERSION}</dd>
+                    </div>
+                </dl>
+            </div>
+        ))
+    }
+</section>
+{/* Runs as the parser reaches it, so a visitor with JavaScript never sees the
+    stacked fallback collapse into tabs once the module script loads. */}
+<script is:inline>
+    document.currentScript.previousElementSibling.classList.add('is-tabbed')
+</script>
+
+<script>
+    const root = document.querySelector<HTMLElement>('.showcase')
+    if (root) {
+        const tabs = Array.from(root.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
+        const panels = Array.from(root.querySelectorAll<HTMLElement>('[role="tabpanel"]'))
+
+        const selectTab = (index: number) => {
+            const alreadySelected = tabs[index].getAttribute('aria-selected') === 'true'
+            tabs.forEach((tab, tabIndex) => {
+                const selected = tabIndex === index
+                tab.setAttribute('aria-selected', String(selected))
+                tab.tabIndex = selected ? 0 : -1
+                if (selected) panels[tabIndex].dataset.active = 'true'
+                else delete panels[tabIndex].dataset.active
+            })
+            if (!alreadySelected) window.umami?.track('landing-tab', { tab: tabs[index].dataset.scene ?? '' })
+        }
+
+        const onKeydown = (event: KeyboardEvent) => {
+            const current = tabs.indexOf(event.currentTarget as HTMLButtonElement)
+            const last = tabs.length - 1
+            const targets: Record<string, number> = {
+                // Adding the length before the modulo keeps ArrowLeft on the first tab
+                // from going negative, so it wraps to the last.
+                ArrowLeft: (current - 1 + tabs.length) % tabs.length,
+                ArrowRight: (current + 1) % tabs.length,
+                End: last,
+                Home: 0,
+            }
+            const next = targets[event.key]
+            if (next === undefined) return
+            event.preventDefault()
+            selectTab(next)
+            tabs[next].focus()
+        }
+
+        tabs.forEach((tab, index) => {
+            tab.addEventListener('click', () => selectTab(index))
+            tab.addEventListener('keydown', onKeydown)
+        })
+    }
+</script>

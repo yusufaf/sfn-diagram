@@ -1,0 +1,30 @@
+---
+import { Code } from '@astrojs/starlight/components'
+import { PackageManagers } from 'starlight-package-managers'
+
+const USAGE = `import { generateSvg } from 'sfn-diagram'
+
+const definition = await fetch('/order.asl.json').then((response) => response.text())
+const { svg } = generateSvg({ aslDefinition: definition, theme: 'dark', layout: 'LR' })
+
+document.querySelector('#diagram').innerHTML = svg`
+---
+
+<section class="band install" aria-labelledby="install-heading">
+    <div class="band-intro">
+        <h2 id="install-heading">Use it in your own code</h2>
+        <p>
+            Three runtime dependencies, ES modules, full TypeScript types. The core runs in Node 22.12+, browsers,
+            Deno, Bun and edge workers.
+        </p>
+        <p class="install-links">
+            <a href="/installation/">Installation</a>
+            <a href="/guides/typescript/">TypeScript</a>
+            <a href="/comparison/">Compared with other tools</a>
+        </p>
+    </div>
+    <div class="install-code">
+        <PackageManagers pkg="sfn-diagram" pkgManagers={['npm', 'pnpm', 'yarn', 'bun']} />
+        <Code code={USAGE} lang="ts" title="render.ts" />
+    </div>
+</section>

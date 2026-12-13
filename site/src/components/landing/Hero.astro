@@ -1,0 +1,51 @@
+---
+import { LIBRARY_VERSION } from './scenes'
+import Showcase from './Showcase.astro'
+
+const COMMAND = 'npx sfn-diagram order.asl.json -o order.svg'
+---
+
+<header class="hero">
+    <div class="hero-copy">
+        <p class="hero-meta">
+            <span>v{LIBRARY_VERSION}</span>
+            <span>MIT</span>
+            <span>Node, browser and edge runtimes</span>
+        </p>
+        <h1>Step Functions diagrams from the code that defines them</h1>
+        <p class="hero-lede">
+            sfn-diagram reads ASL, CloudFormation, SAM, CDK and Terraform, and draws the workflow as SVG, Mermaid, HTML or
+            PNG. Run it from a terminal, your editor, a pull request, or your own code.
+        </p>
+    </div>
+    <div class="hero-actions">
+        <div class="command">
+            <code id="hero-command">{COMMAND}</code>
+            <button type="button" class="command-copy" data-copy-target="hero-command" data-umami-event="landing-copy-command">
+                Copy
+            </button>
+        </div>
+        <div class="hero-links">
+            <a class="action action-primary" href="/quick-start/" data-umami-event="landing-quick-start">Quick start</a>
+            <a class="action" href="/playground/" data-umami-event="landing-playground">Try your own definition</a>
+        </div>
+    </div>
+    <Showcase />
+</header>
+
+<script>
+    document.querySelectorAll<HTMLButtonElement>('[data-copy-target]').forEach((button) => {
+        button.addEventListener('click', async () => {
+            const target = document.getElementById(button.dataset.copyTarget ?? '')
+            if (!target?.textContent) return
+            try {
+                await navigator.clipboard.writeText(target.textContent)
+                button.textContent = 'Copied'
+            } catch {
+                button.textContent = 'Press Ctrl+C'
+                getSelection()?.selectAllChildren(target)
+            }
+            setTimeout(() => (button.textContent = 'Copy'), 2000)
+        })
+    })
+</script>

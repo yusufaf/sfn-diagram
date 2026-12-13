@@ -1,0 +1,41 @@
+{
+    "Comment": "Take an order from validation to shipment",
+    "StartAt": "ValidateOrder",
+    "States": {
+        "ValidateOrder": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "validate-order", "Payload.$": "$" },
+            "Next": "CheckStock"
+        },
+        "CheckStock": {
+            "Type": "Choice",
+            "Choices": [
+                { "Variable": "$.inStock", "BooleanEquals": true, "Next": "ChargePayment" }
+            ],
+            "Default": "OutOfStock"
+        },
+        "ChargePayment": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "charge-payment", "Payload.$": "$" },
+            "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "PaymentFailed" }],
+            "Next": "ShipOrder"
+        },
+        "ShipOrder": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "ship-order", "Payload.$": "$" },
+            "Next": "EmailReceipt"
+        },
+        "EmailReceipt": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "email-receipt", "Payload.$": "$" },
+            "Next": "OrderComplete"
+        },
+        "OrderComplete": { "Type": "Succeed" },
+        "OutOfStock": { "Type": "Fail", "Error": "OutOfStock", "Cause": "No stock left for this item" },
+        "PaymentFailed": { "Type": "Fail", "Error": "PaymentFailed", "Cause": "The card was declined" }
+    }
+}

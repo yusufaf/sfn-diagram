@@ -1,0 +1,41 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Resources:
+  ThumbnailPipeline:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Definition:
+        StartAt: ReadImage
+        States:
+          ReadImage:
+            Type: Task
+            Resource: arn:aws:states:::aws-sdk:s3:getObject
+            Parameters:
+              Bucket: !Ref UploadBucket
+              Key.$: $.key
+            Next: Resize
+          Resize:
+            Type: Parallel
+            Branches:
+              - StartAt: Small
+                States:
+                  Small:
+                    Type: Task
+                    Resource: !GetAtt ResizeFunction.Arn
+                    End: true
+              - StartAt: Large
+                States:
+                  Large:
+                    Type: Task
+                    Resource: !GetAtt ResizeFunction.Arn
+                    End: true
+            Next: SaveRecord
+          SaveRecord:
+            Type: Task
+            Resource: arn:aws:states:::dynamodb:putItem
+            Parameters:
+              TableName: !Ref ImagesTable
+              Item:
+                id:
+                  S.$: $.key
+            End: true
