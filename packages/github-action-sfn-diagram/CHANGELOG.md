@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.10.1](https://github.com/yusufaf/sfn-diagram/compare/github-action-sfn-diagram-v1.10.0...github-action-sfn-diagram-v1.10.1) (2026-12-13)
+
+
+### Bug Fixes
+
+* move the docs site to sfn-diagram.dev ([#737](https://github.com/yusufaf/sfn-diagram/issues/737)) ([c4ec8a4](https://github.com/yusufaf/sfn-diagram/commit/c4ec8a4435a37aad3b65709fe6ff092df165caa1))
+
 ## [1.10.0](https://github.com/yusufaf/sfn-diagram/compare/github-action-sfn-diagram-v1.9.3...github-action-sfn-diagram-v1.10.0) (2026-12-05)
 
 
