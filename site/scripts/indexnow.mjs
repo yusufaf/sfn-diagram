@@ -31,7 +31,7 @@ const XML_ENTITIES = { amp: '&', apos: "'", gt: '>', lt: '<', quot: '"' };
  *
  * @param {string} xml - Sitemap XML, as Astro writes it.
  * @returns {string[]} Absolute page URLs, in sitemap order.
- * @example sitemapUrls('<loc>https://sfn.yusufaf.dev/a&amp;b/</loc>') // ['https://sfn.yusufaf.dev/a&b/']
+ * @example sitemapUrls('<loc>https://sfn-diagram.dev/a&amp;b/</loc>') // ['https://sfn-diagram.dev/a&b/']
  */
 export function sitemapUrls(xml) {
     return [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, loc]) =>
@@ -49,7 +49,7 @@ export function sitemapUrls(xml) {
  *
  * @param {{ distDir: string, url: string }} params - The build output folder and an absolute page URL.
  * @returns {string} `<distDir>/<path>/index.html` for a directory URL, otherwise `<distDir>/<path>`.
- * @example pageFile({ distDir: 'dist', url: 'https://sfn.yusufaf.dev/reference/cli/' }) // 'dist/reference/cli/index.html'
+ * @example pageFile({ distDir: 'dist', url: 'https://sfn-diagram.dev/reference/cli/' }) // 'dist/reference/cli/index.html'
  */
 export function pageFile({ distDir, url }) {
     const pathname = decodeURIComponent(new URL(url).pathname);

@@ -283,7 +283,7 @@ describe('versioning docs', () => {
 
     it('links the compatibility policy and the migration guide from the README', () => {
         const readme = readRepoFile('README.md');
-        expect(readme).toContain('https://sfn.yusufaf.dev/compatibility/');
-        expect(readme).toContain('https://sfn.yusufaf.dev/upgrading-to-v2/');
+        expect(readme).toContain('https://sfn-diagram.dev/compatibility/');
+        expect(readme).toContain('https://sfn-diagram.dev/upgrading-to-v2/');
     });
 });

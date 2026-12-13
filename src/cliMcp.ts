@@ -94,7 +94,7 @@ Client setup:
   Claude Code:   claude mcp add sfn-diagram -- npx -y sfn-diagram mcp
   Other clients: command "npx", args ["-y", "sfn-diagram", "mcp"]
 
-Guide: https://sfn.yusufaf.dev/guides/mcp/
+Guide: https://sfn-diagram.dev/guides/mcp/
 `;
 
 const INSTRUCTIONS =

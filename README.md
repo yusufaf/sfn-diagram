@@ -4,11 +4,11 @@
 [![npm downloads](https://img.shields.io/npm/dm/sfn-diagram.svg)](https://www.npmjs.com/package/sfn-diagram)
 [![Unit Test](https://github.com/yusufaf/sfn-diagram/actions/workflows/unit-test.yml/badge.svg)](https://github.com/yusufaf/sfn-diagram/actions/workflows/unit-test.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Docs](https://img.shields.io/badge/docs-sfn.yusufaf.dev-brightgreen)](https://sfn.yusufaf.dev)
+[![Docs](https://img.shields.io/badge/docs-sfn--diagram.dev-brightgreen)](https://sfn-diagram.dev)
 
 Generate diagrams from AWS Step Functions ASL (Amazon States Language) definitions, CloudFormation/SAM/CDK templates, Terraform configs, or live AWS state machines. Outputs SVG, Mermaid, standalone HTML, and PNG.
 
-**📖 [Documentation](https://sfn.yusufaf.dev)** · **▶ [Live playground](https://sfn.yusufaf.dev/playground/)** — paste any ASL definition and preview the diagram instantly, no install required.
+**📖 [Documentation](https://sfn-diagram.dev)** · **▶ [Live playground](https://sfn-diagram.dev/playground/)** — paste any ASL definition and preview the diagram instantly, no install required.
 
 **Use it as:** [CLI & Node library](https://www.npmjs.com/package/sfn-diagram) · VS Code extension ([Marketplace](https://marketplace.visualstudio.com/items?itemName=yusufaf.vscode-sfn-diagram) · [Open VSX](https://open-vsx.org/extension/yusufaf/vscode-sfn-diagram)) · [GitHub Action](https://github.com/marketplace/actions/step-functions-diagram-preview) · [React component](https://www.npmjs.com/package/sfn-diagram-react)
 
@@ -23,7 +23,7 @@ Generate diagrams from AWS Step Functions ASL (Amazon States Language) definitio
 npm install sfn-diagram
 ```
 
-Requires Node >= 22.12.0 on Node; the package is ES modules only, and `require()` works there. Upgrading from 1.x? See [Migrating to 2.0](https://sfn.yusufaf.dev/upgrading-to-v2/).
+Requires Node >= 22.12.0 on Node; the package is ES modules only, and `require()` works there. Upgrading from 1.x? See [Migrating to 2.0](https://sfn-diagram.dev/upgrading-to-v2/).
 
 The core package pulls in **no browser engine or native rasterizer** — SVG and Mermaid generation stay lightweight. PNG export uses `@resvg/resvg-js`, a native, browser-free renderer, provided by an optional peer dependency. Install it only if you use `sfn-diagram/png`:
 
@@ -31,7 +31,7 @@ The core package pulls in **no browser engine or native rasterizer** — SVG and
 npm install sfn-diagram @resvg/resvg-js
 ```
 
-Not a Node project? The CLI also ships as standalone binaries for Linux, macOS, and Windows, attached to every core release from v1.6.0 on ([download](https://sfn.yusufaf.dev/installation/#cli-without-node)), or via Homebrew (`brew install yusufaf/tap/sfn-diagram`), and as a [Docker image](https://sfn.yusufaf.dev/guides/cli/#docker). See [using sfn-diagram from other languages](https://sfn.yusufaf.dev/guides/other-languages/).
+Not a Node project? The CLI also ships as standalone binaries for Linux, macOS, and Windows, attached to every core release from v1.6.0 on ([download](https://sfn-diagram.dev/installation/#cli-without-node)), or via Homebrew (`brew install yusufaf/tap/sfn-diagram`), and as a [Docker image](https://sfn-diagram.dev/guides/cli/#docker). See [using sfn-diagram from other languages](https://sfn-diagram.dev/guides/other-languages/).
 
 ## Quick start
 
@@ -51,7 +51,7 @@ const { svg } = generateSvg({
 });
 ```
 
-Mermaid instead of SVG? Swap in `generateMermaid`. Rendering a live state machine, a CDK template, or a PNG? See the [quick start guide](https://sfn.yusufaf.dev/quick-start/).
+Mermaid instead of SVG? Swap in `generateMermaid`. Rendering a live state machine, a CDK template, or a PNG? See the [quick start guide](https://sfn-diagram.dev/quick-start/).
 
 Prefer the command line:
 
@@ -67,7 +67,7 @@ There's no shortage of ways to look at a state machine — this is where sfn-dia
 |---|---|---|---|
 | Input | ASL, CloudFormation/SAM/CDK templates, Terraform configs, live AWS state machines | Deployed state machine only | Manual Mermaid you write by hand |
 | Output | SVG, Mermaid, PNG, interactive HTML | Static graph in-browser | Mermaid diagram only |
-| CI / PR integration | [GitHub Action](https://sfn.yusufaf.dev/ecosystem/github-action/) or [GitLab CI](https://sfn.yusufaf.dev/ecosystem/gitlab/) posts a diff overlay on every PR/MR that touches ASL | None | None |
+| CI / PR integration | [GitHub Action](https://sfn-diagram.dev/ecosystem/github-action/) or [GitLab CI](https://sfn-diagram.dev/ecosystem/gitlab/) posts a diff overlay on every PR/MR that touches ASL | None | None |
 | Execution overlays | Paints a real run's path/status/duration onto the diagram | Basic per-execution highlighting, console-only | Not applicable |
 | Runs where | CLI, Node, browser, edge runtimes | AWS Console only | Web app only |
 | Automation | Full programmatic API (`generateSvg`, `generateMermaid`, etc.) | None — UI only | None — UI only |
@@ -88,11 +88,11 @@ The region comes from the ARN and credentials from the AWS SDK's default chain, 
 state machine, version or alias ARN — not a bare name — is repeatable with `--out-dir`,
 and combines with `--diff` (whose baseline may itself be an ARN, for live-against-live
 drift), `--execution` and `--check`. It needs the optional peer above, so it is
-unavailable in the [standalone binary](https://sfn.yusufaf.dev/guides/cli/#standalone-binary).
-See [Rendering a live state machine](https://sfn.yusufaf.dev/guides/cli/#rendering-a-live-state-machine).
+unavailable in the [standalone binary](https://sfn-diagram.dev/guides/cli/#standalone-binary).
+See [Rendering a live state machine](https://sfn-diagram.dev/guides/cli/#rendering-a-live-state-machine).
 
 `--scale` raises PNG resolution without changing the layout; see
-[PNG resolution and fonts](https://sfn.yusufaf.dev/guides/cli/#png-resolution-and-fonts)
+[PNG resolution and fonts](https://sfn-diagram.dev/guides/cli/#png-resolution-and-fonts)
 for the font options.
 
 ```bash
@@ -101,7 +101,7 @@ sfn-diagram my-workflow.asl.json --format png --scale 2 -o diagram@2x.png
 
 An HTML document inlines every state's raw ASL for its detail panel. `--redact-fields`
 replaces the named fields with `[redacted]`, and `--no-raw-state` replaces every state's;
-see [Redacting the HTML document](https://sfn.yusufaf.dev/guides/cli/#redacting-the-html-document)
+see [Redacting the HTML document](https://sfn-diagram.dev/guides/cli/#redacting-the-html-document)
 for what they don't cover.
 
 ```bash
@@ -111,7 +111,7 @@ sfn-diagram my-workflow.asl.json --format html --redact-fields Parameters,Argume
 The CLI exits `0` on success, `1` when something goes wrong while running — including a failed
 AWS call — and `2` when the invocation itself was wrong, so a CI job can tell a bad flag
 from a bad definition. See
-[Exit codes](https://sfn.yusufaf.dev/guides/cli/#exit-codes).
+[Exit codes](https://sfn-diagram.dev/guides/cli/#exit-codes).
 
 ### MCP server for AI agents
 
@@ -123,7 +123,7 @@ agent can draw and check state machines without shelling out to the CLI:
 claude mcp add sfn-diagram -- npx -y sfn-diagram mcp
 ```
 
-See [Using sfn-diagram from AI agents](https://sfn.yusufaf.dev/guides/mcp/).
+See [Using sfn-diagram from AI agents](https://sfn-diagram.dev/guides/mcp/).
 
 ### HTTP server
 
@@ -135,7 +135,7 @@ docker run --rm -p 127.0.0.1:8080:8080 ghcr.io/yusufaf/sfn-diagram:latest serve 
 curl --data-binary @state.asl.json 'http://127.0.0.1:8080/render?format=svg' -o diagram.svg
 ```
 
-See [Render diagrams over HTTP](https://sfn.yusufaf.dev/guides/serve/).
+See [Render diagrams over HTTP](https://sfn-diagram.dev/guides/serve/).
 
 ## Features
 
@@ -152,8 +152,8 @@ See [Render diagrams over HTTP](https://sfn.yusufaf.dev/guides/serve/).
 - **AWS SDK Integration**: Direct integration with AWS Step Functions API, from the API (`generateFromAwsResponse`) or the CLI (`--from-aws <arn>`)
 - **Dual APIs**: Function-based and class-based interfaces
 - **Runs Anywhere**: SVG and Mermaid generation has zero platform dependencies — works in Node, the browser, and edge runtimes
-- **Collapse Large Diagrams**: Replace Parallel/Map containers with placeholder nodes before layout so huge diagrams stay readable, with a live toggle in the interactive HTML viewer. See the [configuration guide](https://sfn.yusufaf.dev/guides/configuration/) for `collapse` and every other option.
-- **Layout Cache**: `createLayoutCache()` keeps dagre layouts between renders that don't change geometry, such as a light/dark theme switch, so a long-lived host re-renders a large diagram without laying it out again. Opt-in and bounded; see [Reusing layouts across renders](https://sfn.yusufaf.dev/guides/configuration/#reusing-layouts-across-renders).
+- **Collapse Large Diagrams**: Replace Parallel/Map containers with placeholder nodes before layout so huge diagrams stay readable, with a live toggle in the interactive HTML viewer. See the [configuration guide](https://sfn-diagram.dev/guides/configuration/) for `collapse` and every other option.
+- **Layout Cache**: `createLayoutCache()` keeps dagre layouts between renders that don't change geometry, such as a light/dark theme switch, so a long-lived host re-renders a large diagram without laying it out again. Opt-in and bounded; see [Reusing layouts across renders](https://sfn-diagram.dev/guides/configuration/#reusing-layouts-across-renders).
 
 ## Supported state types
 
@@ -170,38 +170,38 @@ All AWS Step Functions state types are fully supported:
 | **Parallel** | Rectangle | Executes branches in parallel |
 | **Map** | Rectangle | Iterates over array items (legacy `Iterator` and modern `ItemProcessor`/Distributed Map) |
 
-`Catch` blocks render as dashed error edges, `Retry` policies as labelled self-loops, and both JSONPath and JSONata definitions are supported. Details in the [state types guide](https://sfn.yusufaf.dev/guides/state-types/).
+`Catch` blocks render as dashed error edges, `Retry` policies as labelled self-loops, and both JSONPath and JSONata definitions are supported. Details in the [state types guide](https://sfn-diagram.dev/guides/state-types/).
 
 ## Documentation
 
-Full documentation lives at **[sfn.yusufaf.dev](https://sfn.yusufaf.dev)**.
+Full documentation lives at **[sfn-diagram.dev](https://sfn-diagram.dev)**.
 
-- [Introduction](https://sfn.yusufaf.dev/introduction/) — what it does and how it compares
-- [Quick start](https://sfn.yusufaf.dev/quick-start/) — your first diagram
-- [Command line](https://sfn.yusufaf.dev/guides/cli/) — the `sfn-diagram` CLI, flags, exit codes, diffs, and execution overlays
-- [Configuration](https://sfn.yusufaf.dev/guides/configuration/) — themes, layouts, edge styles, service icons
-- [Examples](https://sfn.yusufaf.dev/guides/examples/) — complete worked examples
-- [Use with your framework](https://sfn.yusufaf.dev/guides/frameworks/) — Next.js, Remix, SvelteKit, Astro
-- [API reference](https://sfn.yusufaf.dev/reference/) — generated from source, always current
-- [Compatibility policy](https://sfn.yusufaf.dev/compatibility/) — what each version number promises
-- [Migrating to 2.0](https://sfn.yusufaf.dev/upgrading-to-v2/) — upgrading from 1.x, with before-and-after code for every breaking change
+- [Introduction](https://sfn-diagram.dev/introduction/) — what it does and how it compares
+- [Quick start](https://sfn-diagram.dev/quick-start/) — your first diagram
+- [Command line](https://sfn-diagram.dev/guides/cli/) — the `sfn-diagram` CLI, flags, exit codes, diffs, and execution overlays
+- [Configuration](https://sfn-diagram.dev/guides/configuration/) — themes, layouts, edge styles, service icons
+- [Examples](https://sfn-diagram.dev/guides/examples/) — complete worked examples
+- [Use with your framework](https://sfn-diagram.dev/guides/frameworks/) — Next.js, Remix, SvelteKit, Astro
+- [API reference](https://sfn-diagram.dev/reference/) — generated from source, always current
+- [Compatibility policy](https://sfn-diagram.dev/compatibility/) — what each version number promises
+- [Migrating to 2.0](https://sfn-diagram.dev/upgrading-to-v2/) — upgrading from 1.x, with before-and-after code for every breaking change
 
-Working with an AI coding agent? The docs are published as [llms.txt](https://sfn.yusufaf.dev/llms.txt), and every page is available as raw Markdown by appending `.md` to its URL.
+Working with an AI coding agent? The docs are published as [llms.txt](https://sfn-diagram.dev/llms.txt), and every page is available as raw Markdown by appending `.md` to its URL.
 
 ## Ecosystem
 
 | | |
 |---|---|
-| **[Playground](https://sfn.yusufaf.dev/playground/)** | Interactive browser editor for ASL definitions and execution overlays |
-| **[VS Code extension](https://sfn.yusufaf.dev/ecosystem/vscode/)** | Preview diagrams in VS Code, Cursor, Windsurf, VSCodium, and Theia |
-| **[`<sfn-diagram>` web component](https://sfn.yusufaf.dev/ecosystem/web-component/)** | Framework-agnostic custom element — Vue, Svelte, Solid, Angular, Astro, Hono, vanilla HTML |
-| **[React component](https://sfn.yusufaf.dev/ecosystem/react/)** | `sfn-diagram-react` — render diagrams in any React renderer |
-| **[GitHub Action](https://sfn.yusufaf.dev/ecosystem/github-action/)** | Comment a diagram and diff on every PR that touches an ASL file |
-| **[GitLab CI](https://sfn.yusufaf.dev/ecosystem/gitlab/)** | Same, via `sfn-diagram comment gitlab` from a plain CI job — no marketplace listing needed |
+| **[Playground](https://sfn-diagram.dev/playground/)** | Interactive browser editor for ASL definitions and execution overlays |
+| **[VS Code extension](https://sfn-diagram.dev/ecosystem/vscode/)** | Preview diagrams in VS Code, Cursor, Windsurf, VSCodium, and Theia |
+| **[`<sfn-diagram>` web component](https://sfn-diagram.dev/ecosystem/web-component/)** | Framework-agnostic custom element — Vue, Svelte, Solid, Angular, Astro, Hono, vanilla HTML |
+| **[React component](https://sfn-diagram.dev/ecosystem/react/)** | `sfn-diagram-react` — render diagrams in any React renderer |
+| **[GitHub Action](https://sfn-diagram.dev/ecosystem/github-action/)** | Comment a diagram and diff on every PR that touches an ASL file |
+| **[GitLab CI](https://sfn-diagram.dev/ecosystem/gitlab/)** | Same, via `sfn-diagram comment gitlab` from a plain CI job — no marketplace listing needed |
 
 ## Runtime support
 
-Core (`sfn-diagram`) is platform-agnostic — it runs in Node, the browser, and edge runtimes. Only `sfn-diagram/png` and the CLI are Node-only. On Node it needs Node >= 22.12.0. See [runtime support](https://sfn.yusufaf.dev/guides/runtimes/).
+Core (`sfn-diagram`) is platform-agnostic — it runs in Node, the browser, and edge runtimes. Only `sfn-diagram/png` and the CLI are Node-only. On Node it needs Node >= 22.12.0. See [runtime support](https://sfn-diagram.dev/guides/runtimes/).
 
 ## Contributing
 

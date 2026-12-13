@@ -79828,7 +79828,7 @@ ${section.mermaidCode}
 }
 var DEFAULT_ASL_GLOB = "**/*.asl.json,**/*.asl.yaml,**/*.asl.yml,**/*.asl";
 var DEFAULT_REPORT_HEADING = "## \u{1F500} Step Functions Diagram Changes";
-var DEFAULT_REPORT_FOOTER = "*Diagrams by [sfn-diagram](https://sfn.yusufaf.dev) \u2014 [try the playground](https://sfn.yusufaf.dev/playground/) \xB7 [source](https://github.com/yusufaf/sfn-diagram)*";
+var DEFAULT_REPORT_FOOTER = "*Diagrams by [sfn-diagram](https://sfn-diagram.dev) \u2014 [try the playground](https://sfn-diagram.dev/playground/) \xB7 [source](https://github.com/yusufaf/sfn-diagram)*";
 function assembleCommentBody(params) {
   const { footer = DEFAULT_REPORT_FOOTER, heading = DEFAULT_REPORT_HEADING, marker, sections } = params;
   return [

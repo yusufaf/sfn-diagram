@@ -110,7 +110,7 @@ Examples:
   sfn-diagram serve --port 8080
   curl --data-binary @workflow.asl.json 'http://127.0.0.1:8080/render?format=svg' > workflow.svg
 
-Guide: https://sfn.yusufaf.dev/guides/serve/
+Guide: https://sfn-diagram.dev/guides/serve/
 `;
 
 /** Parameters for {@link createServeServer}. */

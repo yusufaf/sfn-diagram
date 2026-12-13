@@ -6,7 +6,7 @@ import {
 } from './cliConfig';
 
 /** Where the docs site serves the config schema; it follows `main`, not a release. */
-export const CLI_CONFIG_SCHEMA_URL = 'https://sfn.yusufaf.dev/config.schema.json';
+export const CLI_CONFIG_SCHEMA_URL = 'https://sfn-diagram.dev/config.schema.json';
 
 /** Parameters for {@link describedSchema}. */
 interface DescribedSchemaParams {
@@ -51,7 +51,7 @@ export function buildCliConfigSchema(): JsonSchema {
         $schema: 'http://json-schema.org/draft-07/schema#',
         additionalProperties: false,
         description:
-            'Configuration for the sfn-diagram CLI. See https://sfn.yusufaf.dev/guides/cli/#configuration-file',
+            'Configuration for the sfn-diagram CLI. See https://sfn-diagram.dev/guides/cli/#configuration-file',
         properties: {
             $schema: {
                 description: 'The JSON Schema this file follows, for editor completion.',

@@ -8,7 +8,7 @@ import starlightPageActions from 'starlight-page-actions'
 import starlightTypeDoc, { typeDocSidebarGroup } from 'starlight-typedoc'
 import { THIN_REFERENCE_PATH } from './src/thinReferencePath.mjs'
 
-const SITE = 'https://sfn.yusufaf.dev'
+const SITE = 'https://sfn-diagram.dev'
 
 /**
  * Clean up the TypeDoc-generated reference pages after the build.
@@ -123,7 +123,7 @@ export default defineConfig({
                     details: [
                         'Core (`sfn-diagram`) is platform-agnostic. Only `sfn-diagram/png` and the CLI are Node-only.',
                         'Entry points: `sfn-diagram` (SVG/Mermaid), `sfn-diagram/html` (interactive HTML viewer), `sfn-diagram/png`, `sfn-diagram/aws`, `sfn-diagram/cfn`, `sfn-diagram/terraform`, `sfn-diagram/ci`, `sfn-diagram/element`, `sfn-diagram/element/auto`. JSON files (npm only): `sfn-diagram/package.json`, `sfn-diagram/config.schema.json`.',
-                        "sfn-diagram 2.0 is ES modules only and needs Node >= 22.12.0 on Node. Code written for 1.x (`width`/`height`, `pngQuality`, `engine: 'html-to-image'`, `generateHtml` from the root entry) needs the changes in https://sfn.yusufaf.dev/upgrading-to-v2/; what semver covers is at https://sfn.yusufaf.dev/compatibility/.",
+                        "sfn-diagram 2.0 is ES modules only and needs Node >= 22.12.0 on Node. Code written for 1.x (`width`/`height`, `pngQuality`, `engine: 'html-to-image'`, `generateHtml` from the root entry) needs the changes in https://sfn-diagram.dev/upgrading-to-v2/; what semver covers is at https://sfn-diagram.dev/compatibility/.",
                     ].join('\n\n'),
                     demote: ['ecosystem/**'],
                     // `exclude` applies to llms-small.txt only — llms-full.txt is
