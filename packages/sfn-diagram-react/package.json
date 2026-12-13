@@ -54,7 +54,7 @@
     "bugs": {
         "url": "https://github.com/yusufaf/sfn-diagram/issues"
     },
-    "homepage": "https://sfn.yusufaf.dev/ecosystem/react/",
+    "homepage": "https://sfn-diagram.dev/ecosystem/react/",
     "peerDependencies": {
         "react": "^18.0.0 || ^19.0.0",
         "sfn-diagram": "^2.0.0"
