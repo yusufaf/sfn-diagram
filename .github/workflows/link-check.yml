@@ -80,12 +80,36 @@ jobs:
             --retry-wait-time 10
             --timeout 30
             --accept 200,204,206
-            --base-url https://sfn.yusufaf.dev
+            --base-url https://sfn-diagram.dev
             --remap 'https://www\.npmjs\.com/package/(.*) https://registry.npmjs.org/$1'
             'site/src/content/**/*.md'
             'site/src/content/**/*.mdx'
           output: lychee-site.md
           fail: true
+
+      # The site moved from sfn.yusufaf.dev, and that host must keep answering with a
+      # path-preserving 301 forever: released CLIs, Action bundles, PR comment footers
+      # and users' `$schema` lines all point at it. A registrar URL forward can break
+      # without any error anywhere else, so check it here every week.
+      - name: Check the old domain still redirects
+        id: old-domain
+        if: always()
+        env:
+          OLD_URL: https://sfn.yusufaf.dev/config.schema.json
+          WANT: https://sfn-diagram.dev/config.schema.json
+        run: |
+          read -r CODE LOCATION < <(curl -sS -o /dev/null --max-time 30 --retry 3 \
+            -w '%{http_code} %{redirect_url}' "$OLD_URL") || true
+          if [ "$CODE" = "301" ] && [ "$LOCATION" = "$WANT" ]; then
+            echo "$OLD_URL -> $LOCATION (301)"
+            exit 0
+          fi
+          {
+            echo "Expected \`$OLD_URL\` to answer 301 with \`Location: $WANT\`."
+            echo
+            echo "Got HTTP \`${CODE:-none}\`, Location \`${LOCATION:-none}\`."
+          } | tee old-domain.md
+          exit 1
 
       - name: Upload the reports
         if: always()
@@ -95,6 +119,7 @@ jobs:
           path: |
             lychee-repo.md
             lychee-site.md
+            old-domain.md
           if-no-files-found: warn
 
   # This workflow runs unattended on a schedule, so a failure has no human to
@@ -134,8 +159,8 @@ jobs:
             echo
             echo "Run: $RUN_URL"
             echo
-            if [ -f lychee-repo.md ] || [ -f lychee-site.md ]; then
-              for report in lychee-repo.md lychee-site.md; do
+            if [ -f lychee-repo.md ] || [ -f lychee-site.md ] || [ -f old-domain.md ]; then
+              for report in old-domain.md lychee-repo.md lychee-site.md; do
                 [ -f "$report" ] || continue
                 echo "## $report"
                 echo

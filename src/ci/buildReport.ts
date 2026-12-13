@@ -511,8 +511,8 @@ export const DEFAULT_REPORT_HEADING: string =
     '## 🔀 Step Functions Diagram Changes';
 
 export const DEFAULT_REPORT_FOOTER: string =
-    '*Diagrams by [sfn-diagram](https://sfn.yusufaf.dev) — ' +
-    '[try the playground](https://sfn.yusufaf.dev/playground/) · ' +
+    '*Diagrams by [sfn-diagram](https://sfn-diagram.dev) — ' +
+    '[try the playground](https://sfn-diagram.dev/playground/) · ' +
     '[source](https://github.com/yusufaf/sfn-diagram)*';
 
 export interface AssembleCommentBodyParams {

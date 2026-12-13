@@ -1,8 +1,8 @@
 # sfn-diagram — notes for coding agents
 
 Library that generates diagrams from AWS Step Functions ASL (Amazon States
-Language) definitions. Full documentation: <https://sfn.yusufaf.dev>, published
-for agents at <https://sfn.yusufaf.dev/llms.txt>. Any docs page is available as
+Language) definitions. Full documentation: <https://sfn-diagram.dev>, published
+for agents at <https://sfn-diagram.dev/llms.txt>. Any docs page is available as
 raw Markdown by appending `.md` to its URL.
 
 ## Entry points
@@ -67,7 +67,7 @@ Type-only imports (`AslDefinition`, `DiagramOptions`, `CustomTheme`,
   `format: 'html'` to `generateDiagram` — the viewer lives in `sfn-diagram/html`.
 - Using 1.x options 2.0 removed: `width`/`height`, `pngQuality`,
   `engine: 'html-to-image'`, or `LayoutCache.get`/`set`/`keyFor`. See
-  <https://sfn.yusufaf.dev/upgrading-to-v2/>.
+  <https://sfn-diagram.dev/upgrading-to-v2/>.
 - Assuming a DOM. SVG output is built as a string with no `document` access, so
   it works server-side and in edge runtimes without a shim.
 - Treating `layout` as a Mermaid direction string. Valid values are `'TB'`,
@@ -80,13 +80,13 @@ npx sfn-diagram my-workflow.asl.json --format svg -o diagram.svg
 ```
 
 Supports diffs between two revisions and execution overlays from a run's
-history. See <https://sfn.yusufaf.dev/guides/cli/>.
+history. See <https://sfn-diagram.dev/guides/cli/>.
 
 `sfn-diagram mcp` serves `render`, `diff` and `lint` as MCP tools over stdio; see
-<https://sfn.yusufaf.dev/guides/mcp/>.
+<https://sfn-diagram.dev/guides/mcp/>.
 
 `sfn-diagram serve` renders and lints over HTTP (`POST /render`, `POST /lint`,
-`GET /healthz`); see <https://sfn.yusufaf.dev/guides/serve/>.
+`GET /healthz`); see <https://sfn-diagram.dev/guides/serve/>.
 
 ## Working in this repository
 

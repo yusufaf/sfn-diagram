@@ -10,18 +10,18 @@ import {
 describe('sitemapUrls', () => {
     it('reads every <loc> from a sitemap', () => {
         const xml =
-            '<urlset><url><loc>https://sfn.yusufaf.dev/</loc></url>' +
-            '<url><loc>https://sfn.yusufaf.dev/comparison/</loc><lastmod>2026-10-01</lastmod></url></urlset>';
+            '<urlset><url><loc>https://sfn-diagram.dev/</loc></url>' +
+            '<url><loc>https://sfn-diagram.dev/comparison/</loc><lastmod>2026-10-01</lastmod></url></urlset>';
         expect(sitemapUrls(xml)).toEqual([
-            'https://sfn.yusufaf.dev/',
-            'https://sfn.yusufaf.dev/comparison/',
+            'https://sfn-diagram.dev/',
+            'https://sfn-diagram.dev/comparison/',
         ]);
     });
 
     it('unescapes XML entities', () => {
         expect(
-            sitemapUrls('<loc>https://sfn.yusufaf.dev/a&amp;b/</loc>'),
-        ).toEqual(['https://sfn.yusufaf.dev/a&b/']);
+            sitemapUrls('<loc>https://sfn-diagram.dev/a&amp;b/</loc>'),
+        ).toEqual(['https://sfn-diagram.dev/a&b/']);
     });
 });
 
@@ -30,11 +30,11 @@ describe('pageFile', () => {
         expect(
             pageFile({
                 distDir: 'dist',
-                url: 'https://sfn.yusufaf.dev/reference/cli/',
+                url: 'https://sfn-diagram.dev/reference/cli/',
             }),
         ).toBe(path.join('dist', 'reference', 'cli', 'index.html'));
         expect(
-            pageFile({ distDir: 'dist', url: 'https://sfn.yusufaf.dev/' }),
+            pageFile({ distDir: 'dist', url: 'https://sfn-diagram.dev/' }),
         ).toBe(path.join('dist', 'index.html'));
     });
 
@@ -42,7 +42,7 @@ describe('pageFile', () => {
         expect(
             pageFile({
                 distDir: 'dist',
-                url: 'https://sfn.yusufaf.dev/a%20b.html',
+                url: 'https://sfn-diagram.dev/a%20b.html',
             }),
         ).toBe(path.join('dist', 'a b.html'));
     });
@@ -99,9 +99,9 @@ describe('changedUrls', () => {
     });
 
     it('drops removed URLs from another host, which would void the request', () => {
-        const current = { 'https://sfn.yusufaf.dev/': 'a' };
+        const current = { 'https://sfn-diagram.dev/': 'a' };
         const previous = {
-            'https://sfn.yusufaf.dev/': 'a',
+            'https://sfn-diagram.dev/': 'a',
             'https://old.example/gone/': 'b',
         };
         expect(changedUrls({ current, previous })).toEqual([]);

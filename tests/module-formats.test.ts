@@ -233,7 +233,7 @@ describe('Published export maps', () => {
 
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({
-            id: 'https://sfn.yusufaf.dev/config.schema.json',
+            id: 'https://sfn-diagram.dev/config.schema.json',
             version: readManifest('package.json').version,
         });
     }, 15000);

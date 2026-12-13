@@ -1,8 +1,8 @@
 {
-  "$id": "https://sfn.yusufaf.dev/config.schema.json",
+  "$id": "https://sfn-diagram.dev/config.schema.json",
   "$schema": "http://json-schema.org/draft-07/schema#",
   "additionalProperties": false,
-  "description": "Configuration for the sfn-diagram CLI. See https://sfn.yusufaf.dev/guides/cli/#configuration-file",
+  "description": "Configuration for the sfn-diagram CLI. See https://sfn-diagram.dev/guides/cli/#configuration-file",
   "properties": {
     "$schema": {
       "description": "The JSON Schema this file follows, for editor completion.",
