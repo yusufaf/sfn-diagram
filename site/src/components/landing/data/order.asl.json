@@ -1,0 +1,44 @@
+{
+    "Comment": "Take an order from validation to shipment",
+    "StartAt": "ValidateOrder",
+    "States": {
+        "ValidateOrder": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "validate-order", "Payload.$": "$" },
+            "Next": "CheckStock"
+        },
+        "CheckStock": {
+            "Type": "Choice",
+            "Choices": [
+                { "Variable": "$.inStock", "BooleanEquals": true, "Next": "ChargePayment" }
+            ],
+            "Default": "OutOfStock"
+        },
+        "ChargePayment": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "charge-payment", "Payload.$": "$" },
+            "Retry": [
+                { "ErrorEquals": ["Payments.Throttled"], "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2 }
+            ],
+            "Catch": [{ "ErrorEquals": ["States.ALL"], "Next": "PaymentFailed" }],
+            "Next": "ShipOrder"
+        },
+        "ShipOrder": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::lambda:invoke",
+            "Parameters": { "FunctionName": "ship-order", "Payload.$": "$" },
+            "Next": "NotifyCustomer"
+        },
+        "NotifyCustomer": {
+            "Type": "Task",
+            "Resource": "arn:aws:states:::sns:publish",
+            "Parameters": { "TopicArn": "arn:aws:sns:us-east-1:123456789012:order-events", "Message.$": "$" },
+            "Next": "OrderComplete"
+        },
+        "OrderComplete": { "Type": "Succeed" },
+        "OutOfStock": { "Type": "Fail", "Error": "OutOfStock", "Cause": "No stock left for this item" },
+        "PaymentFailed": { "Type": "Fail", "Error": "PaymentFailed", "Cause": "The card was declined" }
+    }
+}

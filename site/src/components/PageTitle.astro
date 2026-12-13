@@ -1,0 +1,10 @@
+---
+// The landing page draws its own <h1> in the hero, so Starlight's title would be a
+// second one. Every other page keeps starlight-page-actions' title override, which
+// this replaces in the config (a user override takes precedence over a plugin's).
+import PageActionsTitle from 'starlight-page-actions/overrides/PageTitle.astro'
+
+const isLandingPage = Astro.url.pathname === '/'
+---
+
+{!isLandingPage && <PageActionsTitle />}
