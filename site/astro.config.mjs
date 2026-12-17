@@ -1,11 +1,13 @@
 // @ts-check
 import { readFile, rm, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
 import react from '@astrojs/react'
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
 import starlightLlmsTxt from 'starlight-llms-txt'
 import starlightPageActions from 'starlight-page-actions'
 import starlightTypeDoc, { typeDocSidebarGroup } from 'starlight-typedoc'
+import { lowercaseMdFiles } from './scripts/lowercase-md-files.mjs'
 import { THIN_REFERENCE_PATH } from './src/thinReferencePath.mjs'
 
 const SITE = 'https://sfn-diagram.dev'
@@ -15,7 +17,11 @@ const SITE = 'https://sfn-diagram.dev'
  *
  * With multiple entry points TypeDoc writes a root `README.md` whose body is empty
  * and whose links all point at per-module readme pages it never emits (the
- * plugin defaults to `readme: 'none'`) — this deletes that orphan page. It also
+ * plugin defaults to `readme: 'none'`) — this deletes that orphan page and the
+ * `README.md` copy starlight-page-actions makes of it. It lowercases the other
+ * reference `.md` file names: the plugin links each page to `<route>.md` using
+ * Astro's lowercased route but copies the file under TypeDoc's casing
+ * (`PngExporter.md`), which 404s on case-sensitive GitHub Pages. It also
  * rewrites the sitemap Starlight already wrote to drop that same orphan plus
  * every thin per-symbol page, so nothing noindex'd in Head.astro is left in the
  * sitemap contradicting that signal.
@@ -30,6 +36,10 @@ function cleanUpTypeDocPages() {
                 await rm(new URL('reference/readme/', dir), {
                     force: true,
                     recursive: true,
+                })
+                await rm(new URL('reference/README.md', dir), { force: true })
+                await lowercaseMdFiles({
+                    dir: fileURLToPath(new URL('reference/', dir)),
                 })
 
                 const sitemapUrl = new URL('sitemap-0.xml', dir)
