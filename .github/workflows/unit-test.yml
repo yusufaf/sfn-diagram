@@ -92,6 +92,13 @@ jobs:
       - name: Build
         run: pnpm turbo run build
 
+      # starlight-page-actions links every docs page to `<route>.md`. Those links
+      # exist only in the built HTML, so link-check.yml's pass over the source
+      # files can't see them. The result doesn't depend on the platform.
+      - name: Check the docs site's markdown links
+        if: matrix.primary
+        run: node site/scripts/check-md-links.mjs site/dist
+
       - name: Assert the runner is on node ${{ matrix.node }}
         run: |
           ACTUAL="$(node -p "process.versions.node.split('.')[0]")"
