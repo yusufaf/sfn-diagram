@@ -191,6 +191,12 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  * its JSDoc it added about 3 KB raw and 1 KB gzip each. png.js, already at 0.2% gzip headroom,
  * measured 300,226 raw and 88,688 gzip, and ci.js 389,333 raw and 113,634 gzip. The other
  * entries kept at least 0.7% gzip headroom (terraform) and were left alone.
+ *
+ * `index.js` was restated, to about 5% above its measurement, when the layout began keeping
+ * container boxes clear of their neighbours across the flow as well as along it (#716). The
+ * second clearance plan, with its JSDoc, took it from 392,335 to 395,927 raw and from 114,211
+ * to 115,197 gzip, 1.1% under its budget. The other entries that lay out a diagram kept at
+ * least 2.6% headroom and were left alone.
  */
 export const BUNDLE_BUDGETS = {
     'aws.js': { gzip: 1160, raw: 3050 },
@@ -200,7 +206,7 @@ export const BUNDLE_BUDGETS = {
     'element-auto.js': { gzip: 143000, raw: 492000 },
     'element.js': { gzip: 143000, raw: 491500 },
     'html.js': { gzip: 177500, raw: 575000 },
-    'index.js': { gzip: 116500, raw: 401000 },
+    'index.js': { gzip: 121000, raw: 416000 },
     'png.js': { gzip: 93100, raw: 315000 },
     'terraform.js': { gzip: 11200, raw: 39600 },
 };

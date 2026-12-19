@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+    crossLayoutOf,
     flowShiftAt,
     planContainerClearance,
+    planContainerSideClearance,
     rawShiftAt,
     shiftEdgePoints,
     signedFlowOf,
@@ -182,5 +184,72 @@ describe('planContainerClearance', () => {
                 nodes: [predecessor, child],
             }),
         ).toEqual([{ amount: 80, at: 140 }]);
+    });
+});
+
+describe('crossLayoutOf', () => {
+    it.each([
+        ['TB', 'LR'],
+        ['BT', 'LR'],
+        ['LR', 'TB'],
+        ['RL', 'TB'],
+    ] as const)('measures across %s along %s', (layout, crossLayout) => {
+        expect(crossLayoutOf({ layout })).toBe(crossLayout);
+    });
+});
+
+describe('planContainerSideClearance', () => {
+    // Every pass is 100 wide and every box 180, so `Loop` around a child at x 0 spans -90..90.
+    const marker = (id: string, x: number, y: number): StateNode => ({ ...pass(id, x, y, 16), type: 'IteratorEnd', width: 16 });
+    const child = pass('Child', 0, 140);
+    const loop = box({ bottom: 260, children: ['Child', 'End'], id: 'Loop', top: 70 });
+    const end = marker('End', 0, 230);
+    const plan = (nodes: StateNode[], containers = [loop]) =>
+        planContainerSideClearance({ clearance: 10, containers, layout: 'TB', nodes });
+
+    it('adds the space a box is missing before the state to its right', () => {
+        expect(plan([child, end, pass('Beside', 120, 230)])).toEqual([{ amount: 30, at: 120 }]);
+    });
+
+    it('moves the box when the state is to its left', () => {
+        expect(plan([child, end, pass('Beside', -120, 230)])).toEqual([{ amount: 30, at: 0 }]);
+    });
+
+    it('ignores a state that already has the room', () => {
+        expect(plan([child, end, pass('Beside', 150, 140)])).toEqual([]);
+    });
+
+    it('ignores a state on other layers, which the flow axis handles', () => {
+        expect(plan([child, end, pass('After', 120, 320)])).toEqual([]);
+    });
+
+    it('ignores a state on the marker layer when the box ends short of it', () => {
+        const short = { ...loop, height: 110, y: 125 };
+        expect(plan([child, end, pass('Beside', 120, 230)], [short])).toEqual([]);
+    });
+
+    it('leaves a state between the states of a container where it is', () => {
+        const wide = { ...loop, children: ['Child', 'Far', 'End'], width: 480, x: 150 };
+        expect(plan([child, pass('Far', 300, 140), end, pass('Between', 150, 230)], [wide])).toEqual([]);
+    });
+
+    it('counts one cut towards every pair it parts', () => {
+        const nodes = [child, end, pass('Near', 120, 140), pass('Below', 120, 230)];
+        expect(plan(nodes)).toEqual([{ amount: 30, at: 120 }]);
+    });
+
+    it("cuts before a box's end marker when that lies before its states", () => {
+        const nodes = [child, marker('End', -10, 230), pass('Beside', -120, 230)];
+        expect(plan(nodes)).toEqual([{ amount: 30, at: -10 }]);
+    });
+
+    it("cuts at the box's first state when its end marker lies past the neighbour", () => {
+        const nodes = [child, marker('End', -130, 230), pass('Beside', -120, 230)];
+        expect(plan(nodes)).toEqual([{ amount: 30, at: 0 }]);
+    });
+
+    it("parts a box from a state to its right that lies before the box's end marker", () => {
+        const nodes = [child, marker('End', 130, 230), pass('Beside', 120, 230)];
+        expect(plan(nodes)).toEqual([{ amount: 30, at: 120 }]);
     });
 });
