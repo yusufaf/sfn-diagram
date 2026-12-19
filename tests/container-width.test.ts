@@ -5,7 +5,7 @@ import { parseAsl } from '../src/AslParser';
 import { DagreLayout } from '../src/layout';
 import { SvgRenderer } from '../src/renderers';
 import { CONTAINER_MAX_HEADER_WIDTH, CONTAINER_PADDING } from '../src/constants';
-import type { AslDefinition, StateNode } from '../src/types';
+import type { AslDefinition, LayoutDirection, StateNode } from '../src/types';
 
 /**
  * A container's box was sized purely from its children, so a Distributed Map's full
@@ -23,10 +23,13 @@ function loadFixture(name: string): AslDefinition {
     ) as AslDefinition;
 }
 
-function render(definition: AslDefinition): { nodes: StateNode[]; svg: string } {
+function render(
+    definition: AslDefinition,
+    layoutDirection: LayoutDirection = 'TB',
+): { nodes: StateNode[]; svg: string } {
     const { edges, nodes } = parseAsl({ definition });
-    const layout = new DagreLayout({}).calculate(nodes, edges);
-    return { nodes: layout.nodes, svg: new SvgRenderer({}).render(layout).svg };
+    const layout = new DagreLayout({ layout: layoutDirection }).calculate(nodes, edges);
+    return { nodes: layout.nodes, svg: new SvgRenderer({ layout: layoutDirection }).render(layout).svg };
 }
 
 interface Box {
@@ -87,63 +90,36 @@ describe('container header width', () => {
         expect(svg).not.toContain('label OrderBatch');
     });
 
-    it('does not horizontally overlap a container box with an unrelated node', () => {
-        const fixtureFiles = readdirSync(join(__dirname, 'fixtures')).filter((file) =>
-            file.endsWith('.asl.json'),
-        );
+    const fixtureNames = readdirSync(join(__dirname, 'fixtures'))
+        .filter((file) => file.endsWith('.asl.json'))
+        .map((file) => basename(file, '.asl.json'));
 
-        for (const file of fixtureFiles) {
-            const name = basename(file, '.asl.json');
-            const { nodes } = render(loadFixture(name));
-            const byId = new Map(nodes.map((node) => [node.id, node]));
-            const containers = nodes.filter((node) => node.isContainer);
-
-            // A container nested inside another (e.g. `nested-map`'s Map-in-Parallel) is
-            // excluded here: nesting isn't handled at all yet - the outer container's
-            // children never include the inner one's descendants (they resolve to
-            // `undefined` and are silently skipped) - so an inner container already
-            // overlaps its own outer siblings before this fix, for reasons unrelated to
-            // header width. Only a top-level container's widening is this test's concern.
-            const nestedContainerIds = new Set(
-                containers.flatMap((container) =>
-                    [...descendantIds(container, byId)].filter((id) => id !== container.id),
-                ),
-            );
-
-            // An ancestor of a nested container is excluded too: its own box now
-            // includes the nested child's fully-resolved geometry (DagreLayout's
-            // calculateContainerBounds resolves nesting bottom-up), which can be
-            // taller/wider than what dagre's rank-based sibling spacing accounted for
-            // - containers are laid out as post-hoc boxes outside dagre's graph, so
-            // dagre never sees this growth. Space along the flow axis is now inserted
-            // after layout (#709); a neighbour on the same layer as a box is #716,
-            // which also covers this exclusion catching every container.
-            const ancestorsOfNestedContainerIds = new Set(
-                containers
-                    .filter((container) =>
-                        [...descendantIds(container, byId)].some(
-                            (id) => id !== container.id && nestedContainerIds.has(id),
-                        ),
-                    )
-                    .map((container) => container.id),
-            );
-
-            for (const container of containers) {
-                if (nestedContainerIds.has(container.id)) continue;
-                if (ancestorsOfNestedContainerIds.has(container.id)) continue;
-                const related = descendantIds(container, byId);
-                const containerBox = boxOf(container);
-
-                for (const other of nodes) {
-                    if (related.has(other.id)) continue;
-                    expect(
-                        overlaps(containerBox, boxOf(other)),
-                        `${name}: container "${container.id}" overlaps unrelated node "${other.id}"`,
-                    ).toBe(false);
+    it.each(['TB', 'LR', 'BT', 'RL'] as const)(
+        'does not overlap a container box with anything outside it, in any fixture in %s',
+        (layout) => {
+            const visited: string[] = [];
+            const overlapping: string[] = [];
+            for (const name of fixtureNames) {
+                const { nodes } = render(loadFixture(name), layout);
+                const byId = new Map(nodes.map((node) => [node.id, node]));
+                for (const container of nodes.filter((node) => node.isContainer)) {
+                    visited.push(`${name}/${container.id}`);
+                    const inside = descendantIds(container, byId);
+                    for (const other of nodes) {
+                        if (inside.has(other.id) || descendantIds(other, byId).has(container.id)) continue;
+                        if (overlaps(boxOf(container), boxOf(other))) {
+                            overlapping.push(`${name}: ${container.id} x ${other.id}`);
+                        }
+                    }
                 }
             }
-        }
-    });
+
+            // Guards the loop itself: an earlier version of this test skipped every container.
+            expect(visited).toContain('parallel-catch/ParallelExecution');
+            expect(visited).toContain('nested-map/ProcessBatch');
+            expect(overlapping).toEqual([]);
+        },
+    );
 
     it('caps a very long container name at CONTAINER_MAX_HEADER_WIDTH and elides it', () => {
         const longName = 'VeryLongContainerNameThatWouldOtherwiseStretchTheDiagram'.repeat(3);

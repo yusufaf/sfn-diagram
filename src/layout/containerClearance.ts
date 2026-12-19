@@ -1,7 +1,7 @@
 import { isMarkerNode } from '../graph';
 import type { LayoutDirection, StateNode } from '../types';
 import type { PathPoint } from '../utils/pathSample';
-import { centreOf, crossOf, flowOf, frameOf, halfExtents } from './orthogonalRoute';
+import { centreOf, flowOf, frameOf, halfExtents } from './orthogonalRoute';
 
 type Point = PathPoint;
 
@@ -10,7 +10,7 @@ const EPSILON = 1e-6;
 /** -1 for the directions whose flow runs towards smaller coordinates (BT, RL), else 1. */
 const flowSign = (layout: LayoutDirection): number => (layout === 'BT' || layout === 'RL' ? -1 : 1);
 
-/** Space inserted along the flow axis: every layer from `at` on moves `amount` px downstream. */
+/** Space inserted along one axis: everything centred at or past `at` moves `amount` px downstream. */
 export interface FlowCut {
     amount: number;
     at: number;
@@ -40,7 +40,29 @@ export function signedFlowOf(params: SignedFlowOfParams): number {
     return flowSign(layout) * flowOf({ frame: frameOf({ layout }), point });
 }
 
-/** Parameters for {@link planContainerClearance}. */
+/** Parameters for {@link crossLayoutOf}. */
+export interface CrossLayoutOfParams {
+    layout: LayoutDirection;
+}
+
+/**
+ * The direction whose flow axis is `layout`'s cross axis: `LR` for TB and BT, `TB` for LR
+ * and RL. Planning and applying a cut in that direction moves things across the flow,
+ * always towards larger coordinates.
+ *
+ * @param params.layout - The layout direction
+ * @returns The direction to measure and cut in across the flow
+ *
+ * @example
+ * ```typescript
+ * crossLayoutOf({ layout: 'BT' }); // 'LR'
+ * ```
+ */
+export function crossLayoutOf(params: CrossLayoutOfParams): LayoutDirection {
+    return frameOf({ layout: params.layout }).vertical ? 'LR' : 'TB';
+}
+
+/** Parameters for {@link planContainerClearance} and {@link planContainerSideClearance}. */
 export interface PlanContainerClearanceParams {
     clearance: number;
     containers: StateNode[];
@@ -48,59 +70,47 @@ export interface PlanContainerClearanceParams {
     nodes: StateNode[];
 }
 
-/** A node or box along the flow axis, with the layers its content occupies. */
-interface FlowRect {
+/** Where a node or box lies along one axis, and the centres of the states it holds. */
+interface Span {
     contentFirst: number;
     contentLast: number;
-    crossEnd: number;
-    crossStart: number;
+    end: number;
     first: number;
-    flowEnd: number;
-    flowStart: number;
-    id: string;
     last: number;
+    start: number;
 }
 
-interface RectOfParams {
-    layers: Pick<FlowRect, 'contentFirst' | 'contentLast' | 'first' | 'last'>;
+/** A node or box on both axes. `flow` is signed like {@link signedFlowOf}; `cross` is not. */
+interface ClearanceRect {
+    cross: Span;
+    flow: Span;
+    id: string;
+}
+
+interface MeasureParams {
+    /** The nodes to take centres from: the node itself, or the ones inside a container. */
+    leaves: StateNode[];
     node: StateNode;
 }
 
-interface ClearancePair {
-    earlier: FlowRect;
-    later: FlowRect;
+interface SpanAlongParams extends MeasureParams {
+    /** The direction whose flow axis to measure along. */
+    axis: LayoutDirection;
+}
+
+interface RectPair {
+    box: ClearanceRect;
+    other: ClearanceRect;
 }
 
 /**
- * Plan the space to insert along the flow axis so that no container box comes closer
- * than `clearance` to a state or box before or after it.
- *
- * dagre ranks only the states inside a container; the box, with its padding and header,
- * is drawn around them afterwards, so dagre never reserves room for it and nested boxes
- * at a branch boundary stack their padding into the neighbouring rank. This measures
- * every box against each state or box that overlaps it across the flow axis, sits on
- * other layers, and is neither inside it nor around it. Each pair short of the clearance
- * gets the missing space just before the later one's first layer, less any space an
- * earlier cut already put between the two.
- *
- * A container with no state inside it (only markers, or nothing laid out) is skipped:
- * its box is not placed around anything.
- *
- * @param params.clearance - Least gap, in px, a box should keep along the flow axis
- * @param params.containers - The container boxes, from the layout's bounds pass
- * @param params.layout - The layout direction
- * @param params.nodes - The positioned states, satellites and markers dagre laid out
- * @returns The cuts, sorted by signed flow position; empty when every box has room
- *
- * @example
- * ```typescript
- * const cuts = planContainerClearance({ clearance: 10, containers, layout: 'TB', nodes });
- * // [{ amount: 20, at: 140 }] when a Map's box starts 10 px into the state before it
- * ```
+ * Every container box paired with each node or box that is neither inside it nor around
+ * it. A container with no state inside it is skipped: its box is not placed around
+ * anything. Two boxes come up twice, once from each side. Yielded one at a time, because
+ * there is a pair for every box and node.
  */
-export function planContainerClearance(params: PlanContainerClearanceParams): FlowCut[] {
-    const { clearance, containers, layout, nodes } = params;
-    const frame = frameOf({ layout });
+function* unrelatedPairs(params: PlanContainerClearanceParams): Generator<RectPair> {
+    const { containers, layout, nodes } = params;
     const nodesById = new Map(nodes.map((node) => [node.id, node]));
     const containersById = new Map(containers.map((container) => [container.id, container]));
 
@@ -118,75 +128,168 @@ export function planContainerClearance(params: PlanContainerClearanceParams): Fl
         }
         return found;
     };
-    for (const container of containers) descendantsOf(container.id);
 
-    const centreFlow = (node: StateNode): number => signedFlowOf({ layout, point: centreOf({ node }) });
-    const rectOf = ({ layers, node }: RectOfParams): FlowRect => {
-        const centre = centreFlow(node);
-        const cross = crossOf({ frame, point: centreOf({ node }) });
-        const { halfCross, halfFlow } = halfExtents({ frame, node });
+    const crossLayout = crossLayoutOf({ layout });
+    const spanAlong = ({ axis, leaves, node }: SpanAlongParams): Span => {
+        const centreAlong = (item: StateNode): number => signedFlowOf({ layout: axis, point: centreOf({ node: item }) });
+        const centre = centreAlong(node);
+        const { halfFlow } = halfExtents({ frame: frameOf({ layout: axis }), node });
+        const centres = leaves.map(centreAlong);
+        const content = leaves.filter((leaf) => !isMarkerNode(leaf)).map(centreAlong);
+        const contentCentres = content.length > 0 ? content : centres;
         return {
-            ...layers,
-            crossEnd: cross + halfCross,
-            crossStart: cross - halfCross,
-            flowEnd: centre + halfFlow,
-            flowStart: centre - halfFlow,
-            id: node.id,
+            contentFirst: Math.min(...contentCentres),
+            contentLast: Math.max(...contentCentres),
+            end: centre + halfFlow,
+            first: Math.min(...centres),
+            last: Math.max(...centres),
+            start: centre - halfFlow,
         };
     };
-
-    const rects = nodes.map((node) => {
-        const centre = centreFlow(node);
-        return rectOf({ layers: { contentFirst: centre, contentLast: centre, first: centre, last: centre }, node });
+    const rectOf = (measured: MeasureParams): ClearanceRect => ({
+        cross: spanAlong({ ...measured, axis: crossLayout }),
+        flow: spanAlong({ ...measured, axis: layout }),
+        id: measured.node.id,
     });
-    const boxRects: FlowRect[] = [];
+
+    const rects = nodes.map((node) => rectOf({ leaves: [node], node }));
+    const boxRects: ClearanceRect[] = [];
     for (const container of containers) {
-        const leaves = [...(descendants.get(container.id) ?? [])]
+        const leaves = [...descendantsOf(container.id)]
             .map((id) => nodesById.get(id))
             .filter((node): node is StateNode => node !== undefined);
-        const content = leaves.filter((node) => !isMarkerNode(node));
-        if (content.length === 0) continue;
-        const layers = leaves.map(centreFlow);
-        const contentLayers = content.map(centreFlow);
-        boxRects.push(
-            rectOf({
-                layers: {
-                    contentFirst: Math.min(...contentLayers),
-                    contentLast: Math.max(...contentLayers),
-                    first: Math.min(...layers),
-                    last: Math.max(...layers),
-                },
-                node: container,
-            }),
-        );
+        if (leaves.every(isMarkerNode)) continue;
+        boxRects.push(rectOf({ leaves, node: container }));
     }
 
-    const pairs: ClearancePair[] = [];
     for (const box of boxRects) {
         const inside = descendants.get(box.id);
         for (const other of [...rects, ...boxRects]) {
             if (other.id === box.id || inside?.has(other.id) || descendants.get(other.id)?.has(box.id)) continue;
-            const crossOverlap = Math.min(box.crossEnd, other.crossEnd) - Math.max(box.crossStart, other.crossStart);
-            if (crossOverlap <= EPSILON) continue;
-            if (other.last < box.first) pairs.push({ earlier: other, later: box });
-            else if (box.last < other.first) pairs.push({ earlier: box, later: other });
+            yield { box, other };
         }
     }
+}
 
+/** Two spans on one axis that must end up `clearance` apart, and where to cut between them. */
+interface ClearancePair {
+    at: number;
+    earlier: Span;
+    later: Span;
+}
+
+interface PlanCutsParams {
+    clearance: number;
+    pairs: ClearancePair[];
+}
+
+/**
+ * The cuts that give every pair its clearance. Each pair short of it gets the missing
+ * space at its `at`, less any space an earlier cut already put between the two.
+ */
+function planCuts(params: PlanCutsParams): FlowCut[] {
+    const { clearance, pairs } = params;
     const shortfalls = pairs
-        .map((pair) => ({ ...pair, need: clearance - (pair.later.flowStart - pair.earlier.flowEnd) }))
+        .map((pair) => ({ ...pair, need: clearance - (pair.later.start - pair.earlier.end) }))
         .filter((pair) => pair.need > EPSILON)
-        .sort((left, right) => left.later.first - right.later.first);
+        .sort((left, right) => left.at - right.at);
     const amounts = new Map<number, number>();
-    for (const { earlier, later, need } of shortfalls) {
+    for (const { at, earlier, later, need } of shortfalls) {
         let credit = 0;
-        for (const [at, amount] of amounts) {
-            if (at > earlier.contentLast && at <= later.contentFirst) credit += amount;
+        for (const [cutAt, amount] of amounts) {
+            if (cutAt > earlier.contentLast + EPSILON && cutAt <= later.contentFirst + EPSILON) credit += amount;
         }
         const deficit = need - credit;
-        if (deficit > EPSILON) amounts.set(later.first, (amounts.get(later.first) ?? 0) + deficit);
+        if (deficit > EPSILON) amounts.set(at, (amounts.get(at) ?? 0) + deficit);
     }
     return [...amounts].map(([at, amount]) => ({ amount, at })).sort((left, right) => left.at - right.at);
+}
+
+interface SpanPair {
+    left: Span;
+    right: Span;
+}
+
+/** How much two spans overlap; negative when they are that far apart. */
+const overlapOf = ({ left, right }: SpanPair): number =>
+    Math.min(left.end, right.end) - Math.max(left.start, right.start);
+
+/**
+ * Plan the space to insert along the flow axis so that no container box comes closer
+ * than `clearance` to a state or box before or after it.
+ *
+ * dagre ranks only the states inside a container; the box, with its padding and header,
+ * is drawn around them afterwards, so dagre never reserves room for it and nested boxes
+ * at a branch boundary stack their padding into the neighbouring rank. This measures
+ * every box against each state or box that overlaps it across the flow axis, sits on
+ * other layers, and is neither inside it nor around it. Each pair short of the clearance
+ * gets the missing space just before the later one's first layer, less any space an
+ * earlier cut already put between the two.
+ *
+ * @param params.clearance - Least gap, in px, a box should keep along the flow axis
+ * @param params.containers - The container boxes, from the layout's bounds pass
+ * @param params.layout - The layout direction
+ * @param params.nodes - The positioned states, satellites and markers dagre laid out
+ * @returns The cuts, sorted by signed flow position; empty when every box has room
+ *
+ * @example
+ * ```typescript
+ * const cuts = planContainerClearance({ clearance: 10, containers, layout: 'TB', nodes });
+ * // [{ amount: 20, at: 140 }] when a Map's box starts 10 px into the state before it
+ * ```
+ */
+export function planContainerClearance(params: PlanContainerClearanceParams): FlowCut[] {
+    const pairs: ClearancePair[] = [];
+    for (const { box, other } of unrelatedPairs(params)) {
+        if (overlapOf({ left: box.cross, right: other.cross }) <= EPSILON) continue;
+        if (other.flow.last < box.flow.first) pairs.push({ at: box.flow.first, earlier: other.flow, later: box.flow });
+        else if (box.flow.last < other.flow.first) {
+            pairs.push({ at: other.flow.first, earlier: box.flow, later: other.flow });
+        }
+    }
+    return planCuts({ clearance: params.clearance, pairs });
+}
+
+/**
+ * Plan the space to insert across the flow axis so that no container box comes closer
+ * than `clearance` to a state or box beside it.
+ *
+ * dagre keeps `nodeSeparation` between the states on a layer, but a box reaches past its
+ * own states: by its padding, by a header wider than they are, and past the narrow layers
+ * to its widest one. This takes every state or box that shares a layer with a box, comes
+ * within the clearance of it along the flow, and is neither inside it nor around it. Each
+ * pair short of the clearance gets the missing space at the later one's first state.
+ *
+ * A cut moves everything past it, so it can only part two things whose states lie wholly
+ * to either side of each other. A neighbour dagre placed between a container's own states
+ * is left where it is.
+ *
+ * @param params.clearance - Least gap, in px, a box should keep across the flow axis
+ * @param params.containers - The container boxes, from the layout's bounds pass
+ * @param params.layout - The layout direction
+ * @param params.nodes - The positioned states, satellites and markers dagre laid out
+ * @returns The cuts in {@link crossLayoutOf} coordinates; empty when every box has room
+ *
+ * @example
+ * ```typescript
+ * const cuts = planContainerSideClearance({ clearance: 10, containers, layout: 'TB', nodes });
+ * // [{ amount: 52, at: 368 }] when a box covers 42 px of a catch handler centred at x 368
+ * ```
+ */
+export function planContainerSideClearance(params: PlanContainerClearanceParams): FlowCut[] {
+    const { clearance } = params;
+    const pairs: ClearancePair[] = [];
+    for (const { box, other } of unrelatedPairs(params)) {
+        if (other.flow.last < box.flow.first || box.flow.last < other.flow.first) continue;
+        if (overlapOf({ left: box.flow, right: other.flow }) <= EPSILON - clearance) continue;
+        const [earlier, later] =
+            box.cross.contentFirst < other.cross.contentFirst ? [box.cross, other.cross] : [other.cross, box.cross];
+        if (later.contentFirst - earlier.contentLast <= EPSILON) continue;
+        // Cut before the later one's end markers too, so they move with its states.
+        const at = later.first - earlier.contentLast > EPSILON ? later.first : later.contentFirst;
+        pairs.push({ at, earlier, later });
+    }
+    return planCuts({ clearance, pairs });
 }
 
 /** Parameters for {@link flowShiftAt}. */

@@ -5,7 +5,7 @@ import { DagreLayout, type LayoutResult } from '../src/layout';
 import type { StateNode, GraphEdge, AslDefinition, AslState, DiagramOptions, LayoutDirection } from '../src/types';
 import { parseAsl } from '../src/AslParser';
 import { applyCollapse, branchEndMarkerId, isMarkerNode, isOpenContainer, iteratorEndMarkerId } from '../src/graph';
-import { CONTAINER_FLOW_CLEARANCE, CONTAINER_HEADER_HEIGHT } from '../src/constants';
+import { CONTAINER_CLEARANCE, CONTAINER_HEADER_HEIGHT } from '../src/constants';
 import { getTheme } from '../src/config/themes';
 import { measureEdgeLabel } from '../src/layout/edgeLabel';
 import { buildSharedCatchChain } from './performance/fixtures';
@@ -944,10 +944,10 @@ describe('Container boxes along the flow axis', () => {
     }
 
     /**
-     * Every container box that comes closer than CONTAINER_FLOW_CLEARANCE to a state or
+     * Every container box that comes closer than CONTAINER_CLEARANCE to a state or
      * box before or after it, as `"earlier~later: gap"`. Only pairs that overlap across the
-     * flow axis and sit on different layers count: a neighbour on the same layer as part
-     * of a box can't be cleared by moving layers apart, so it is left out on purpose (#716).
+     * flow axis and sit on different layers count: a neighbour that shares a layer with a
+     * box is cleared across the flow instead (see "Container boxes across the flow axis").
      */
     const clearanceViolations = ({ layout, result }: ClearanceViolationsParams): string[] => {
         const vertical = isVerticalLayout(layout);
@@ -1005,7 +1005,7 @@ describe('Container boxes along the flow axis', () => {
                 if (!pair) continue;
                 const [earlier, later] = pair;
                 const gap = later.flowStart - earlier.flowEnd;
-                if (gap < CONTAINER_FLOW_CLEARANCE - 1e-6) violations.add(`${earlier.id}~${later.id}: ${gap.toFixed(1)}`);
+                if (gap < CONTAINER_CLEARANCE - 1e-6) violations.add(`${earlier.id}~${later.id}: ${gap.toFixed(1)}`);
             }
         }
         return [...violations];
@@ -1074,7 +1074,7 @@ describe('Container boxes along the flow axis', () => {
 
             for (const [earlier, later] of pairs) {
                 expect(gap({ earlier, later, span }), `${earlier} -> ${later}`).toBeGreaterThanOrEqual(
-                    CONTAINER_FLOW_CLEARANCE - 1e-6,
+                    CONTAINER_CLEARANCE - 1e-6,
                 );
             }
         });
@@ -1215,6 +1215,146 @@ describe('Container boxes along the flow axis', () => {
                 .map((node) => node.id);
             expect(belowOrigin).toEqual([]);
         });
+    });
+});
+
+describe('Container boxes across the flow axis', () => {
+    const passTo = (next: string): AslState => ({ Type: 'Pass', Next: next });
+    const forkOf = (branches: AslDefinition[], next?: string): AslState => ({
+        Type: 'Parallel',
+        Branches: branches,
+        ...(next ? { Next: next } : { End: true }),
+    });
+    const onePass = (id: string): AslDefinition => ({ StartAt: id, States: { [id]: { Type: 'Pass', End: true } } });
+
+    /** `Route` picks `Box` or `Side`; both lead to `Done`. `extra` holds any states after `Side`. */
+    const choiceBeside = (box: AslState, side: AslState, extra: Record<string, AslState> = {}): AslDefinition => ({
+        StartAt: 'Route',
+        States: {
+            Route: {
+                Type: 'Choice',
+                Choices: [{ Variable: '$.side', BooleanEquals: true, Next: 'Side' }],
+                Default: 'Box',
+            },
+            Box: box,
+            Side: side,
+            ...extra,
+            Done: { Type: 'Succeed' },
+        },
+    });
+
+    const besideTwoMaps = choiceBeside(
+        mapState({ next: 'Done', prefix: 'Box' }),
+        mapState({ next: 'Done', prefix: 'Side' }),
+    );
+    const besideChain = choiceBeside(forkOf([onePass('Left'), onePass('Right')], 'Done'), passTo('Side1'), {
+        Side1: passTo('Side2'),
+        Side2: passTo('Done'),
+    });
+    const besideWideHeader = choiceBeside(
+        {
+            ...mapState({ next: 'Done', prefix: 'Box' }),
+            ItemsPath: '$.aVeryLongPathToTheItemsThatWidensTheHeaderOfThisMap',
+        } as AslState,
+        passTo('Done'),
+    );
+    const nestedBesidePass: AslDefinition = {
+        StartAt: 'Outer',
+        States: {
+            Outer: forkOf(
+                [
+                    {
+                        StartAt: 'Box',
+                        States: {
+                            Box: {
+                                Type: 'Map',
+                                ItemProcessor: {
+                                    StartAt: 'Inner',
+                                    States: { Inner: forkOf([onePass('Left'), onePass('Right')]) },
+                                },
+                                End: true,
+                            },
+                        },
+                    },
+                    { StartAt: 'Side', States: { Side: passTo('Side1'), Side1: { Type: 'Pass', End: true } } },
+                ],
+                'Done',
+            ),
+            Done: { Type: 'Succeed' },
+        },
+    };
+
+    /** The gap between two nodes across the flow axis; negative when they overlap there. */
+    const gapAcross = ({ ids, layout, result }: SpanAlongParams & { ids: [string, string] }): number => {
+        const crossLayout = isVerticalLayout(layout) ? 'LR' : 'TB';
+        const [first, second] = ids.map(spanAlong({ layout: crossLayout, result }));
+        return Math.max(first.start, second.start) - Math.min(first.end, second.end);
+    };
+
+    const covered: [string, AslDefinition, [string, string], LayoutDirection[]][] = [
+        ['a catch handler', loadFixture('parallel-catch'), ['ParallelExecution', 'HandleError'], ['TB', 'BT']],
+        ['a state in a sibling branch', loadFixture('nested-map'), ['ProcessBatch', 'Notify'], ['TB', 'BT']],
+        ['another box', besideTwoMaps, ['Box', 'Side'], ['TB', 'BT', 'LR', 'RL']],
+        ['a chain beside its bottom padding', besideChain, ['Box', 'Side'], ['LR', 'RL']],
+        ['a state under its widened header', besideWideHeader, ['Box', 'Side'], ['TB', 'BT', 'LR', 'RL']],
+        ['a state beside two nested boxes', nestedBesidePass, ['Box', 'Side'], ['TB', 'BT', 'LR', 'RL']],
+    ];
+    const coveredIn = covered.flatMap(([name, definition, ids, layouts]) =>
+        layouts.map((layout) => [name, layout, definition, ids] as const),
+    );
+
+    it.each(coveredIn)('leaves exactly the clearance beside %s in %s', (_name, layout, definition, ids) => {
+        const { result } = layoutOf({ definition, layout });
+        expect(gapAcross({ ids: [...ids], layout, result })).toBeCloseTo(CONTAINER_CLEARANCE, 6);
+    });
+
+    it.each(coveredIn)('lets nodeSeparation 0 close the gap beside %s in %s', (_name, layout, definition, ids) => {
+        const { result } = layoutOf({ definition, layout, options: { nodeSeparation: 0 } });
+        expect(gapAcross({ ids: [...ids], layout, result })).toBeCloseTo(0, 6);
+    });
+
+    it('moves only what lies past the box', () => {
+        const { result } = layoutOf({ definition: loadFixture('parallel-catch'), layout: 'TB' });
+        const across = spanAlong({ layout: 'LR', result });
+        expect(across('HandleError').start).toBeCloseTo(360, 6);
+        expect(across('ParallelExecution')).toMatchObject({ end: 350, start: -20 });
+    });
+
+    it.each(['TB', 'LR', 'BT', 'RL'] as const)('moves edge points and labels with the states in %s', (layout) => {
+        const { result } = layoutOf({
+            definition: choiceBeside(
+                mapState({ next: 'Done', prefix: 'Box' }),
+                {
+                    Type: 'Choice',
+                    Choices: [{ Variable: '$.again', BooleanEquals: true, Next: 'Side1' }],
+                    Default: 'Done',
+                },
+                { Side1: passTo('Done') },
+            ),
+            layout,
+        });
+        const nodesById = new Map(result.nodes.map((node) => [node.id, node]));
+        const touches = (node: StateNode, point: { x: number; y: number }): boolean =>
+            Math.abs(point.x - (node.x ?? 0)) <= (node.width ?? 0) / 2 + 1e-6 &&
+            Math.abs(point.y - (node.y ?? 0)) <= (node.height ?? 0) / 2 + 1e-6;
+        let labels = 0;
+
+        for (const edge of result.edges) {
+            const from = nodesById.get(edge.from);
+            const to = nodesById.get(edge.to);
+            if (edge.visualOnly || !from || !to || isOpenContainer(from) || isOpenContainer(to)) continue;
+            const points = edge.points ?? [];
+            expect(touches(from, points[0]), `${edge.id} start`).toBe(true);
+            expect(touches(to, points[points.length - 1]), `${edge.id} end`).toBe(true);
+            if (edge.labelPosition) {
+                labels++;
+                expect(points, `${edge.id} label`).toContainEqual({
+                    x: expect.closeTo(edge.labelPosition.x, 6),
+                    y: expect.closeTo(edge.labelPosition.y, 6),
+                });
+            }
+        }
+        expect(labels).toBeGreaterThan(0);
     });
 });
 
