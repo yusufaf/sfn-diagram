@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.3](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.3.2...sfn-diagram-v2.3.3) (2026-12-19)
+
+
+### Bug Fixes
+
+* **layout:** keep container boxes clear of their neighbours on a layer ([#742](https://github.com/yusufaf/sfn-diagram/issues/742)) ([ed40113](https://github.com/yusufaf/sfn-diagram/commit/ed401133f8546b82b5a18406a8bf43d03c7ad655)), closes [#716](https://github.com/yusufaf/sfn-diagram/issues/716)
+
 ## [2.3.2](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.3.1...sfn-diagram-v2.3.2) (2026-12-13)
 
 
