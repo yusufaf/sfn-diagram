@@ -92,7 +92,7 @@ export function selectContainerCatchLinks(params: SelectContainerCatchLinksParam
 
 /** Parameters for {@link findRejoiningCatchEdges}. */
 export interface FindRejoiningCatchEdgesParams {
-    /** The catch edges that leave an open container. */
+    /** The catch edges that leave an open container with an end marker, which ranks its `Next`. */
     catchEdges: GraphEdge[];
     /** Each open container's direct children. */
     childrenByContainer: Map<string, Set<string>>;
@@ -107,9 +107,10 @@ export interface FindRejoiningCatchEdgesParams {
  * rank. Ranking it below the container as well would put it between the two, on top of the
  * container's own edge, which is drawn as a straight line.
  *
- * A handler that leads back to its container does not count: the walk stops there.
+ * A handler that can get back to its container without passing that state does not count,
+ * even if it can also skip ahead: the retry would rank it above the container.
  *
- * @param params.catchEdges - The catch edges that leave an open container
+ * @param params.catchEdges - The catch edges that leave an open container with an end marker
  * @param params.childrenByContainer - Each open container's direct children
  * @param params.edges - Every graph edge
  * @returns The ids of the catch edges to leave unranked
@@ -139,12 +140,13 @@ export function findRejoiningCatchEdges(params: FindRejoiningCatchEdgesParams): 
             (outgoing.get(catchEdge.from) ?? []).filter((edge) => edge.type !== 'error').map((edge) => edge.to),
         );
         if (nextIds.size === 0) continue;
-        const seen = new Set([catchEdge.from, catchEdge.to]);
+        const seen = new Set([catchEdge.to]);
         const queue = [catchEdge.to];
-        for (let head = 0; head < queue.length; head += 1) {
+        let reachesNext = false;
+        for (let head = 0; head < queue.length && !seen.has(catchEdge.from); head += 1) {
             if (nextIds.has(queue[head])) {
-                rejoining.add(catchEdge.id);
-                break;
+                reachesNext = true;
+                continue;
             }
             for (const { to } of outgoing.get(queue[head]) ?? []) {
                 if (seen.has(to)) continue;
@@ -152,6 +154,7 @@ export function findRejoiningCatchEdges(params: FindRejoiningCatchEdgesParams): 
                 queue.push(to);
             }
         }
+        if (reachesNext && !seen.has(catchEdge.from)) rejoining.add(catchEdge.id);
     }
     return rejoining;
 }

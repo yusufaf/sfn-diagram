@@ -72,13 +72,13 @@ describe('selectContainerCatchLinks', () => {
 });
 
 describe('findRejoiningCatchEdges', () => {
-    const edge = (from: string, to: string, type: GraphEdge['type'] = 'normal'): GraphEdge => ({
+    const edge = ({ from, to, type = 'normal' }: Partial<GraphEdge> & Pick<GraphEdge, 'from' | 'to'>): GraphEdge => ({
         from,
         id: `${from}->${to}`,
         to,
         type,
     });
-    const catchEdge = edge('Box', 'Fix', 'error');
+    const catchEdge = edge({ from: 'Box', to: 'Fix', type: 'error' });
     const childrenByContainer = new Map([
         ['Box', new Set(['Work'])],
         ['Repair', new Set(['Patch'])],
@@ -87,22 +87,32 @@ describe('findRejoiningCatchEdges', () => {
         findRejoiningCatchEdges({
             catchEdges: [catchEdge],
             childrenByContainer,
-            edges: [catchEdge, edge('Box', 'Work'), edge('Box', 'Done'), ...edges],
+            edges: [catchEdge, edge({ from: 'Box', to: 'Work' }), edge({ from: 'Box', to: 'Done' }), ...edges],
         }).has(catchEdge.id);
 
     it.each<[string, boolean, GraphEdge[]]>([
-        ['leads straight to it', true, [edge('Fix', 'Done')]],
-        ['leads to it through a container', true, [edge('Fix', 'Repair'), edge('Repair', 'Patch'), edge('Repair', 'Done')]],
+        ['leads straight to it', true, [edge({ from: 'Fix', to: 'Done' })]],
+        ['leads to it through a container', true, [edge({ from: 'Fix', to: 'Repair' }), edge({ from: 'Repair', to: 'Patch' }), edge({ from: 'Repair', to: 'Done' })]],
         ['ends the flow', false, []],
-        ['only leads back to the container', false, [edge('Fix', 'Box')]],
-        ['only leads back to a state inside the container', false, [edge('Fix', 'Work')]],
+        [
+            'leads to it and then around a loop to the container',
+            true,
+            [edge({ from: 'Fix', to: 'Done' }), edge({ from: 'Done', to: 'Box' })],
+        ],
+        [
+            'can lead to it or back to the container',
+            false,
+            [edge({ from: 'Fix', to: 'Done' }), edge({ from: 'Fix', to: 'Retry' }), edge({ from: 'Retry', to: 'Box' })],
+        ],
+        ['only leads back to the container', false, [edge({ from: 'Fix', to: 'Box' })]],
+        ['only leads back to a state inside the container', false, [edge({ from: 'Fix', to: 'Work' })]],
     ])('a handler that %s: %s', (_name, expected, edges) => {
         expect(rejoins(edges)).toBe(expected);
     });
 
     it('ignores the other catch edges of the container', () => {
-        const other = edge('Box', 'Failed', 'error');
-        const edges = [catchEdge, other, edge('Box', 'Done'), edge('Fix', 'Failed')];
+        const other = edge({ from: 'Box', to: 'Failed', type: 'error' });
+        const edges = [catchEdge, other, edge({ from: 'Box', to: 'Done' }), edge({ from: 'Fix', to: 'Failed' })];
         expect(findRejoiningCatchEdges({ catchEdges: [catchEdge, other], childrenByContainer, edges }).size).toBe(0);
     });
 });

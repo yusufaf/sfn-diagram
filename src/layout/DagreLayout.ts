@@ -299,6 +299,8 @@ interface FindContainerBackEdgesParams {
     isMarkerId: (id: string) => boolean;
     /** Every graph node, in the order dagre receives the layout nodes. */
     nodes: StateNode[];
+    /** Catch edges dagre never ranks, from {@link findRejoiningCatchEdges}. */
+    rejoiningEdgeIds: Set<string>;
 }
 
 /**
@@ -326,6 +328,7 @@ function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<strin
         exitMarkersByContainer,
         isMarkerId,
         nodes,
+        rejoiningEdgeIds,
     } = params;
     const multiEntryContainers = new Set(
         [...containerIds].filter(
@@ -345,6 +348,7 @@ function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<strin
     for (const [containerId, children] of entryChildrenByContainer) {
         for (const child of children) link({ from: containerId, to: child });
     }
+    const catchEdges: GraphEdge[] = [];
     for (const edge of edges) {
         switch (rankRoleOf({ containerIds, edge, isMarkerId })) {
             case 'plain':
@@ -356,15 +360,21 @@ function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<strin
                 }
                 break;
             case 'catch':
-                for (const source of catchSourcesByContainer.get(edge.from) ?? []) {
-                    link({ from: source, to: edge.to });
-                }
+                if (!rejoiningEdgeIds.has(edge.id)) catchEdges.push(edge);
                 break;
             case 'entry':
                 link({ edgeId: edge.id, from: edge.from, to: edge.to });
                 break;
             case 'skip':
                 break;
+        }
+    }
+
+    // Linked last, so the search follows the flow before any catch edge. Entering a loop
+    // through a handler would pick the wrong edge to reverse.
+    for (const edge of catchEdges) {
+        for (const source of catchSourcesByContainer.get(edge.from) ?? []) {
+            link({ from: source, to: edge.to });
         }
     }
 
@@ -579,6 +589,15 @@ export class DagreLayout {
                 resolveCatchSources({ containerId, exitMarkersByContainer, nodesById }),
             ]),
         );
+        const rejoiningEdgeIds = findRejoiningCatchEdges({
+            catchEdges: edges.filter(
+                (edge) =>
+                    rankRoleOf({ containerIds, edge, isMarkerId }) === 'catch' &&
+                    (exitMarkersByContainer.get(edge.from) ?? []).length > 0,
+            ),
+            childrenByContainer: containerChildren,
+            edges,
+        });
         const backEdgeIds = findContainerBackEdges({
             catchSourcesByContainer,
             containerIds,
@@ -587,6 +606,7 @@ export class DagreLayout {
             exitMarkersByContainer,
             isMarkerId,
             nodes,
+            rejoiningEdgeIds,
         });
         const entryHubs = planEntryHubs({
             containerIds,
@@ -698,11 +718,6 @@ export class DagreLayout {
         // Rank each container's catch handler below the container. Without this dagre never
         // sees the edge, and a handler nothing else leads to lands on the first rank, where
         // an enclosing container's box stretches up to it (#744).
-        const rejoiningEdgeIds = findRejoiningCatchEdges({
-            catchEdges: containerCatchEdges,
-            childrenByContainer: containerChildren,
-            edges,
-        });
         const catchEdgesById = new Map(containerCatchEdges.map((edge) => [edge.id, edge]));
         const containerCatchLinks = selectContainerCatchLinks({
             candidates: containerCatchEdges.flatMap((edge) => {

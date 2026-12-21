@@ -1456,6 +1456,83 @@ describe('Catch handlers of containers', () => {
             expect(span('Cleanup').start).toBeGreaterThanOrEqual(span('Main').end);
         });
 
+        it('ranks a handler that retries through an earlier Choice after the container', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'First',
+                    States: {
+                        First: { Type: 'Pass', Next: 'Check' },
+                        Check: {
+                            Type: 'Choice',
+                            Choices: [{ Variable: '$.done', BooleanEquals: true, Next: 'Done' }],
+                            Default: 'Work',
+                        },
+                        Work: { ...mapState({ next: 'Done', prefix: 'Work' }), ...catchInto('Fix') },
+                        Fix: { Type: 'Pass', Next: 'Check' },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Fix').start).toBeGreaterThanOrEqual(span('Work').end);
+        });
+
+        it('ranks the handler of a Map that can only fail after it when the handler leads to its Next', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'First',
+                    States: {
+                        First: { Type: 'Pass', Next: 'Work' },
+                        Work: {
+                            Type: 'Map',
+                            ItemProcessor: { StartAt: 'Reject', States: { Reject: { Type: 'Fail' } } },
+                            Next: 'Done',
+                            ...catchInto('Fix'),
+                        },
+                        Fix: { Type: 'Pass', Next: 'Done' },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Fix').start).toBeGreaterThanOrEqual(span('Work').end);
+        });
+
+        it('keeps the order of a loop after the container when its catch enters the loop midway', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'Main',
+                    States: {
+                        Main: { ...mapState({ next: 'ForkA', prefix: 'Main' }), ...catchInto('ForkB') },
+                        ForkA: forkInto({ Next: 'ForkB' }),
+                        ForkB: {
+                            Type: 'Parallel',
+                            Branches: ['Up', 'Down'].map((id) => ({
+                                StartAt: id,
+                                States: { [id]: { Type: 'Pass', End: true } },
+                            })),
+                            Next: 'Again',
+                        },
+                        Again: {
+                            Type: 'Choice',
+                            Choices: [{ Variable: '$.again', BooleanEquals: true, Next: 'ForkA' }],
+                            Default: 'Done',
+                        },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('ForkA').start).toBeGreaterThanOrEqual(span('Main').end);
+            expect(span('ForkB').start).toBeGreaterThanOrEqual(span('ForkA').end);
+        });
+
         it('keeps a handler that rejoins the flow beside the container, off its Next edge', () => {
             const { result } = layoutOf({
                 definition: {
