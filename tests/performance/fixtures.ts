@@ -66,6 +66,38 @@ export function buildSharedCatchChain(params: BuildSharedCatchChainParams): AslD
     return { StartAt: 'Step0', States: states };
 }
 
+interface BuildContainerCatchChainParams {
+    /** Number of Map states in the chain */
+    length: number;
+}
+
+/**
+ * Build a chain of Map states that each `Catch` into one shared `Failed` handler - the
+ * container twin of {@link buildSharedCatchChain}.
+ */
+export function buildContainerCatchChain(params: BuildContainerCatchChainParams): AslDefinition {
+    const { length } = params;
+    const states: Record<string, AslState> = {};
+
+    for (let index = 0; index < length; index++) {
+        const isLast = index === length - 1;
+        states[`Map${index}`] = {
+            Type: 'Map',
+            ItemProcessor: {
+                StartAt: `Work${index}`,
+                States: { [`Work${index}`]: { Type: 'Pass', End: true } },
+            },
+            Next: isLast ? 'Done' : `Map${index + 1}`,
+            Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Failed' }],
+        };
+    }
+
+    states.Done = { Type: 'Succeed' };
+    states.Failed = { Type: 'Fail' };
+
+    return { StartAt: 'Map0', States: states };
+}
+
 interface BuildChoiceFanInChainParams {
     /** Number of Choice states in the chain */
     length: number;

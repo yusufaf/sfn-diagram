@@ -9,6 +9,7 @@ import { quoteBarePlaceholders } from '../../src/utils/barePlaceholders';
 import type { AslDefinition, AslState } from '../../src';
 import {
     buildChoiceFanInChain,
+    buildContainerCatchChain,
     buildLinearChain,
     buildNestedContainerChain,
     buildParallel,
@@ -228,6 +229,17 @@ describe('layout scaling', () => {
             build: (size) => buildSharedCatchChain({ length: size }),
             large: 800,
             small: 100,
+        });
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+    });
+
+    test('shared Catch layout scales roughly linearly with container count', { timeout: 60_000 }, () => {
+        // Only the last container's Catch edge is ranked. Ranking all of them would give
+        // each one a dummy node per rank down to the shared handler.
+        const { ratio } = measureLayoutRatio({
+            build: (size) => buildContainerCatchChain({ length: size }),
+            large: 200,
+            small: 25,
         });
         expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
     });
