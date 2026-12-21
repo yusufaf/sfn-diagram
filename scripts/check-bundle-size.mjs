@@ -197,6 +197,13 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  * second clearance plan, with its JSDoc, took it from 392,335 to 395,927 raw and from 114,211
  * to 115,197 gzip, 1.1% under its budget. The other entries that lay out a diagram kept at
  * least 2.6% headroom and were left alone.
+ *
+ * `png` and `html` were restated, to about 5% above their measurement, when the layout began
+ * ranking a container's catch handler after the container (#744). Choosing which of those
+ * edges dagre gets, with its JSDoc, took png.js from 303,936 to 314,866 raw and from 89,739 to
+ * 92,629 gzip, 0.0% under its raw budget, and html.js, which also ships the layout inside its
+ * relayout script, from 559,150 to 574,046 raw and from 172,901 to 176,779 gzip. The other
+ * entries that lay out a diagram kept at least 1% headroom and were left alone.
  */
 export const BUNDLE_BUDGETS = {
     'aws.js': { gzip: 1160, raw: 3050 },
@@ -205,9 +212,9 @@ export const BUNDLE_BUDGETS = {
     'ci.js': { gzip: 119300, raw: 409000 },
     'element-auto.js': { gzip: 143000, raw: 492000 },
     'element.js': { gzip: 143000, raw: 491500 },
-    'html.js': { gzip: 177500, raw: 575000 },
+    'html.js': { gzip: 185600, raw: 603000 },
     'index.js': { gzip: 121000, raw: 416000 },
-    'png.js': { gzip: 93100, raw: 315000 },
+    'png.js': { gzip: 97300, raw: 331000 },
     'terraform.js': { gzip: 11200, raw: 39600 },
 };
 

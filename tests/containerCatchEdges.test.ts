@@ -93,6 +93,27 @@ describe('selectContainerCatchLinks with a widely shared handler', () => {
         expect(selectContainerCatchLinks({ candidates, nodeIds, rankedEdges: flow })).toEqual(candidates);
     });
 
+    it('does not count a path through the link of a container that is not the deepest', () => {
+        // EndA leads to H only through EndX -> H1, which the deeper D1 replaces.
+        const kept = { edgeId: 'a', from: 'EndA', to: 'H' };
+        expect(
+            selectContainerCatchLinks({
+                candidates: [
+                    kept,
+                    { edgeId: 'x', from: 'EndX', to: 'H1' },
+                    ...['D1', 'D2', 'D3'].map((from) => ({ edgeId: from, from, to: 'H1' })),
+                ],
+                nodeIds: ['EndA', 'EndX', 'Top', 'Mid', 'D1', 'D2', 'D3', 'H1', 'H'],
+                rankedEdges: [
+                    { from: 'EndA', to: 'EndX' },
+                    { from: 'Top', to: 'Mid' },
+                    ...['D1', 'D2', 'D3'].map((to) => ({ from: 'Mid', to })),
+                    { from: 'H1', to: 'H' },
+                ],
+            }),
+        ).toContainEqual(kept);
+    });
+
     it('does not count a path through a dropped catch edge', () => {
         // Edge `loop` closes a loop through Left, so its link to Right is dropped too.
         // Right -> Failed must not make EndB's link look redundant through it.
@@ -143,6 +164,16 @@ describe('findRejoiningCatchEdges', () => {
             'takes longer to reach it than the smallest container is deep',
             false,
             [edge({ from: 'Fix', to: 'B' }), edge({ from: 'B', to: 'C' }), edge({ from: 'C', to: 'Done' })],
+        ],
+        [
+            'polls in a loop of its own before leading to it',
+            true,
+            [
+                edge({ from: 'Fix', to: 'Check' }),
+                edge({ from: 'Check', to: 'Done' }),
+                edge({ from: 'Check', to: 'Wait' }),
+                edge({ from: 'Wait', to: 'Fix' }),
+            ],
         ],
         [
             'has one short and one long way to it',

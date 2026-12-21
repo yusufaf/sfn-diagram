@@ -61,12 +61,11 @@ export interface SelectContainerCatchLinksParams {
  * are left out:
  * - A catch edge that leads back to an earlier state. It closes a loop, so its handler is
  *   already above the container.
- * - A link whose handler is already ranked below by a longer path, such as every container
- *   but the last in a chain that shares one handler. dagre pays for every rank an edge
- *   crosses, so keeping those would make the chain quadratic.
- * - Once {@link CATCH_LANE_MIN_SOURCES} containers still link to one handler, all but the
- *   deepest one's. Containers on side branches don't lead to each other, so nothing above
- *   drops them, and they are quadratic too. The handler still lands below the deepest.
+ * - Once {@link CATCH_LANE_MIN_SOURCES} containers share one handler, every link but the
+ *   deepest container's. dagre pays for every rank an edge crosses, so keeping them all is
+ *   quadratic. The handler still lands below the deepest.
+ * - A link whose handler is already ranked below by a longer path, such as the first of two
+ *   containers in a row that share a handler.
  *
  * Loops are broken first, and in an acyclic graph every edge that has a longer path beside
  * it can be dropped at once without losing any order.
@@ -93,7 +92,9 @@ export function selectContainerCatchLinks(params: SelectContainerCatchLinksParam
     const { candidates, nodeIds, rankedEdges } = params;
     if (candidates.length === 0) return [];
 
-    let predecessors = buildAcyclicPredecessors({ edges: [...rankedEdges, ...candidates], nodeIds });
+    const acyclicWith = (links: ContainerCatchLink[]): Map<string, string[]> =>
+        buildAcyclicPredecessors({ edges: [...rankedEdges, ...links], nodeIds });
+    let predecessors = acyclicWith(candidates);
     // A handler that is a container has one link per entry state. If any of them closes a
     // loop the whole edge does, and ranking the rest would pull those branches down.
     const loopEdgeIds = new Set(
@@ -101,53 +102,56 @@ export function selectContainerCatchLinks(params: SelectContainerCatchLinksParam
             .filter((link) => !predecessors.get(link.to)?.includes(link.from))
             .map((link) => link.edgeId),
     );
-    const forwardLinks = candidates.filter((link) => !loopEdgeIds.has(link.edgeId));
-    if (loopEdgeIds.size > 0) {
-        // A dropped edge orders nothing, so no path below may run through one.
-        predecessors = buildAcyclicPredecessors({ edges: [...rankedEdges, ...forwardLinks], nodeIds });
+    let links = candidates.filter((link) => !loopEdgeIds.has(link.edgeId));
+    if (links.length < candidates.length) predecessors = acyclicWith(links);
+    let depths = measureDepths({ nodeIds, predecessors });
+
+    const linksByHandler = new Map<string, ContainerCatchLink[]>();
+    for (const link of links) {
+        const group = linksByHandler.get(link.to) ?? [];
+        group.push(link);
+        linksByHandler.set(link.to, group);
+    }
+    const depthOf = (id: string): number => depths.get(id) ?? 0;
+    const dropped = new Set<ContainerCatchLink>();
+    for (const group of linksByHandler.values()) {
+        if (new Set(group.map((link) => link.edgeId)).size < CATCH_LANE_MIN_SOURCES) continue;
+        const deepest = group.reduce((best, link) => (depthOf(link.from) > depthOf(best.from) ? link : best));
+        for (const link of group) {
+            if (link.edgeId !== deepest.edgeId) dropped.add(link);
+        }
+    }
+    if (dropped.size > 0) {
+        // Dropped links order nothing, so the paths below must not run through one.
+        links = links.filter((link) => !dropped.has(link));
+        predecessors = acyclicWith(links);
+        depths = measureDepths({ nodeIds, predecessors });
     }
 
+    const sourcesByHandler = new Map<string, string[]>();
+    for (const { from, to } of links) {
+        const sources = sourcesByHandler.get(to) ?? [];
+        sources.push(from);
+        sourcesByHandler.set(to, sources);
+    }
     const ancestorsByHandler = new Map<string, Set<string>>();
-    const ancestorsAbove = (handler: string): Set<string> => {
-        const cached = ancestorsByHandler.get(handler);
-        if (cached) return cached;
+    for (const [handler, sources] of sourcesByHandler) {
         const ancestors = new Set<string>();
         const direct = new Set(predecessors.get(handler));
+        // An ancestor is always less deep, so nothing above the highest source matters.
+        const top = Math.min(...sources.map(depthOf));
         // With a single predecessor there is no other path to look for.
         const queue = direct.size > 1 ? [...direct] : [];
         for (let head = 0; head < queue.length; head += 1) {
             for (const predecessor of predecessors.get(queue[head]) ?? []) {
-                if (ancestors.has(predecessor)) continue;
+                if (ancestors.has(predecessor) || depthOf(predecessor) < top) continue;
                 ancestors.add(predecessor);
                 queue.push(predecessor);
             }
         }
         ancestorsByHandler.set(handler, ancestors);
-        return ancestors;
-    };
-
-    const neededLinks = forwardLinks.filter((link) => !ancestorsAbove(link.to).has(link.from));
-    const linksByHandler = new Map<string, ContainerCatchLink[]>();
-    for (const link of neededLinks) {
-        const links = linksByHandler.get(link.to) ?? [];
-        links.push(link);
-        linksByHandler.set(link.to, links);
     }
-    const sharedGroups = [...linksByHandler.values()].filter(
-        (links) => new Set(links.map((link) => link.edgeId)).size >= CATCH_LANE_MIN_SOURCES,
-    );
-    if (sharedGroups.length === 0) return neededLinks;
-
-    const depths = measureDepths({ nodeIds, predecessors });
-    const depthOf = (link: ContainerCatchLink): number => depths.get(link.from) ?? 0;
-    const dropped = new Set<ContainerCatchLink>();
-    for (const links of sharedGroups) {
-        const deepest = links.reduce((best, link) => (depthOf(link) > depthOf(best) ? link : best));
-        for (const link of links) {
-            if (link.edgeId !== deepest.edgeId) dropped.add(link);
-        }
-    }
-    return neededLinks.filter((link) => !dropped.has(link));
+    return links.filter((link) => !ancestorsByHandler.get(link.to)?.has(link.from));
 }
 
 /** Parameters for {@link findRejoiningCatchEdges}. */
@@ -200,32 +204,37 @@ export function findRejoiningCatchEdges(params: FindRejoiningCatchEdgesParams): 
             (outgoing.get(catchEdge.from) ?? []).filter((edge) => edge.type !== 'error').map((edge) => edge.to),
         );
         if (nextIds.size === 0) continue;
+        // Most handlers don't rejoin. Rule those out before searching further.
+        let nearby = [catchEdge.to];
+        for (let step = 0; step < MIN_CONTAINER_RANKS && !nearby.some((id) => nextIds.has(id)); step += 1) {
+            nearby = [...new Set(nearby.flatMap((id) => (outgoing.get(id) ?? []).map((edge) => edge.to)))];
+        }
+        if (!nearby.some((id) => nextIds.has(id))) continue;
+
         const seen = new Set([catchEdge.to]);
         const queue = [catchEdge.to];
-        const enteredFrom = new Map<string, string[]>();
+        const walked: GraphEdge[] = [];
         for (let head = 0; head < queue.length && !seen.has(catchEdge.from); head += 1) {
             if (nextIds.has(queue[head])) continue;
-            for (const { to } of outgoing.get(queue[head]) ?? []) {
-                const sources = enteredFrom.get(to) ?? [];
-                sources.push(queue[head]);
-                enteredFrom.set(to, sources);
-                if (seen.has(to)) continue;
-                seen.add(to);
-                queue.push(to);
+            for (const edge of outgoing.get(queue[head]) ?? []) {
+                walked.push(edge);
+                if (seen.has(edge.to)) continue;
+                seen.add(edge.to);
+                queue.push(edge.to);
             }
         }
         if (seen.has(catchEdge.from)) continue;
 
-        // The states on a way from the handler to Next, one step back at a time. Whatever is
-        // left after MIN_CONTAINER_RANKS steps is ranked above the smallest container.
-        let level = [...nextIds].filter((id) => seen.has(id));
-        let fits = level.length > 0;
-        for (let step = 0; step <= MIN_CONTAINER_RANKS && fits; step += 1) {
-            level = [...new Set(level.flatMap((id) => enteredFrom.get(id) ?? []))];
-            if (level.length === 0) break;
-            fits = step < MIN_CONTAINER_RANKS && !level.some((id) => childrenByContainer.has(id));
+        // The handler starts the search, so a loop of its own is cut and depth counts from it.
+        const predecessors = buildAcyclicPredecessors({ edges: walked, nodeIds: queue });
+        const depths = measureDepths({ nodeIds: queue, predecessors });
+        const reached = [...nextIds].filter((id) => seen.has(id));
+        if (reached.some((id) => (depths.get(id) ?? 0) > MIN_CONTAINER_RANKS)) continue;
+        const onTheWay = reached.flatMap((id) => predecessors.get(id) ?? []);
+        for (let head = 0; head < onTheWay.length; head += 1) {
+            onTheWay.push(...(predecessors.get(onTheWay[head]) ?? []));
         }
-        if (fits) rejoining.add(catchEdge.id);
+        if (!onTheWay.some((id) => childrenByContainer.has(id))) rejoining.add(catchEdge.id);
     }
     return rejoining;
 }
