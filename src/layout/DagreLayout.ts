@@ -178,7 +178,9 @@ function rankRoleOf(params: RankRoleOfParams): RankRole {
     const fromIsContainer = containerIds.has(edge.from);
     const toIsContainer = containerIds.has(edge.to);
     if (edge.visualOnly && (fromIsContainer || toIsContainer)) return 'skip';
-    if (fromIsContainer) return !toIsContainer && isMarkerId(edge.to) ? 'exit' : 'catch';
+    if (fromIsContainer && !toIsContainer && isMarkerId(edge.to)) return 'exit';
+    // Any other edge out of a container, such as a Map's into its ResultWriter, is drawn only.
+    if (fromIsContainer) return edge.type === 'error' ? 'catch' : 'skip';
     if (toIsContainer) return 'entry';
     return 'plain';
 }

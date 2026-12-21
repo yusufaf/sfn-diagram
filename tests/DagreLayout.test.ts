@@ -1456,6 +1456,62 @@ describe('Catch handlers of containers', () => {
             expect(span('Cleanup').start).toBeGreaterThanOrEqual(span('Main').end);
         });
 
+        it('ranks a handler that takes several states to rejoin the flow after the container', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'First',
+                    States: {
+                        First: { Type: 'Pass', Next: 'Outer' },
+                        Outer: {
+                            Type: 'Map',
+                            ItemProcessor: {
+                                StartAt: 'Each',
+                                States: {
+                                    Each: { ...mapState({ next: 'Last', prefix: 'Each' }), ...catchInto('Fix1') },
+                                    Fix1: { Type: 'Pass', Next: 'Fix2' },
+                                    Fix2: { Type: 'Pass', Next: 'Fix3' },
+                                    Fix3: { Type: 'Pass', Next: 'Last' },
+                                    Last: { Type: 'Pass', End: true },
+                                },
+                            },
+                            End: true,
+                        },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Fix1').start).toBeGreaterThanOrEqual(span('Each').end);
+            expect(span('Outer').start).toBeGreaterThanOrEqual(span('First').end);
+        });
+
+        it('leaves the ResultWriter of a Map that can only fail where it was', () => {
+            const definition: AslDefinition = {
+                StartAt: 'Main',
+                States: {
+                    Main: {
+                        Type: 'Map',
+                        ItemProcessor: {
+                            ProcessorConfig: { Mode: 'DISTRIBUTED', ExecutionType: 'STANDARD' },
+                            StartAt: 'Reject',
+                            States: { Reject: { Type: 'Fail' } },
+                        },
+                        ResultWriter: {
+                            Resource: 'arn:aws:states:::s3:putObject',
+                            Parameters: { Bucket: 'results', Prefix: 'out' },
+                        },
+                        End: true,
+                    } as AslState,
+                },
+            };
+            const { parsed, result } = layoutOf({ definition, layout });
+            const writer = parsed.find((node) => /ResultWriter/i.test(`${node.id} ${node.type}`));
+            const span = spanAlong({ layout, result });
+
+            expect(span(writer?.id ?? '').start).toBeLessThan(span('Main').end);
+        });
+
         it('ranks a handler that retries through an earlier Choice after the container', () => {
             const { result } = layoutOf({
                 definition: {

@@ -14,6 +14,7 @@ import {
     buildNestedContainerChain,
     buildParallel,
     buildSharedCatchChain,
+    buildSideContainerCatchChain,
     buildWideChoice,
 } from './fixtures';
 
@@ -238,6 +239,15 @@ describe('layout scaling', () => {
         // each one a dummy node per rank down to the shared handler.
         const { ratio } = measureLayoutRatio({
             build: (size) => buildContainerCatchChain({ length: size }),
+            large: 200,
+            small: 25,
+        });
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+    });
+
+    test('containers on side branches share a Catch handler roughly linearly', { timeout: 60_000 }, () => {
+        const { ratio } = measureLayoutRatio({
+            build: (size) => buildSideContainerCatchChain({ length: size }),
             large: 200,
             small: 25,
         });

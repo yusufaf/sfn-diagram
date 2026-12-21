@@ -71,6 +71,51 @@ describe('selectContainerCatchLinks', () => {
     });
 });
 
+describe('selectContainerCatchLinks with a widely shared handler', () => {
+    const lanes = [1, 2, 3, 4];
+    const flow = [
+        { from: 'Fork1', to: 'Fork2' },
+        { from: 'Fork2', to: 'Fork3' },
+        { from: 'Fork3', to: 'Fork4' },
+        ...lanes.map((lane) => ({ from: `Fork${lane}`, to: `End${lane}` })),
+    ];
+    const linkOf = (lane: number) => ({ edgeId: `e${lane}`, from: `End${lane}`, to: 'Failed' });
+    const nodeIds = [...lanes.flatMap((lane) => [`Fork${lane}`, `End${lane}`]), 'Failed'];
+
+    it('ranks it below the deepest container only', () => {
+        expect(
+            selectContainerCatchLinks({ candidates: lanes.map(linkOf), nodeIds, rankedEdges: flow }),
+        ).toEqual([linkOf(4)]);
+    });
+
+    it('ranks it below every container when there are few', () => {
+        const candidates = lanes.slice(1).map(linkOf);
+        expect(selectContainerCatchLinks({ candidates, nodeIds, rankedEdges: flow })).toEqual(candidates);
+    });
+
+    it('does not count a path through a dropped catch edge', () => {
+        // Edge `loop` closes a loop through Left, so its link to Right is dropped too.
+        // Right -> Failed must not make EndB's link look redundant through it.
+        const kept = { edgeId: 'b', from: 'EndA', to: 'Failed' };
+        expect(
+            selectContainerCatchLinks({
+                candidates: [
+                    { edgeId: 'loop', from: 'EndA', to: 'Left' },
+                    { edgeId: 'loop', from: 'EndA', to: 'Right' },
+                    kept,
+                ],
+                nodeIds: ['Start', 'Left', 'EndA', 'Right', 'Failed'],
+                rankedEdges: [
+                    { from: 'Start', to: 'Left' },
+                    { from: 'Left', to: 'EndA' },
+                    { from: 'Start', to: 'Right' },
+                    { from: 'Right', to: 'Failed' },
+                ],
+            }),
+        ).toEqual([kept]);
+    });
+});
+
 describe('findRejoiningCatchEdges', () => {
     const edge = ({ from, to, type = 'normal' }: Partial<GraphEdge> & Pick<GraphEdge, 'from' | 'to'>): GraphEdge => ({
         from,
@@ -92,8 +137,33 @@ describe('findRejoiningCatchEdges', () => {
 
     it.each<[string, boolean, GraphEdge[]]>([
         ['leads straight to it', true, [edge({ from: 'Fix', to: 'Done' })]],
-        ['leads to it through a container', true, [edge({ from: 'Fix', to: 'Repair' }), edge({ from: 'Repair', to: 'Patch' }), edge({ from: 'Repair', to: 'Done' })]],
+        ['leads to it through a container', false, [edge({ from: 'Fix', to: 'Repair' }), edge({ from: 'Repair', to: 'Patch' }), edge({ from: 'Repair', to: 'Done' })]],
         ['ends the flow', false, []],
+        [
+            'takes longer to reach it than the smallest container is deep',
+            false,
+            [edge({ from: 'Fix', to: 'B' }), edge({ from: 'B', to: 'C' }), edge({ from: 'C', to: 'Done' })],
+        ],
+        [
+            'has one short and one long way to it',
+            false,
+            [
+                edge({ from: 'Fix', to: 'Done' }),
+                edge({ from: 'Fix', to: 'B' }),
+                edge({ from: 'B', to: 'C' }),
+                edge({ from: 'C', to: 'Done' }),
+            ],
+        ],
+        [
+            'reaches it, with a long way that ends elsewhere',
+            true,
+            [
+                edge({ from: 'Fix', to: 'Done' }),
+                edge({ from: 'Fix', to: 'B' }),
+                edge({ from: 'B', to: 'C' }),
+                edge({ from: 'C', to: 'D' }),
+            ],
+        ],
         [
             'leads to it and then around a loop to the container',
             true,

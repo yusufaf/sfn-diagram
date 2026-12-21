@@ -98,6 +98,43 @@ export function buildContainerCatchChain(params: BuildContainerCatchChainParams)
     return { StartAt: 'Map0', States: states };
 }
 
+interface BuildSideContainerCatchChainParams {
+    /** Number of Choice states in the chain, each with one Map beside it */
+    length: number;
+}
+
+/**
+ * Build a chain of Choice states that each branch to a Map ending the flow, every Map
+ * catching into one shared `Failed`. Unlike {@link buildContainerCatchChain}, no Map
+ * leads to another, so none of their catch edges is redundant.
+ */
+export function buildSideContainerCatchChain(params: BuildSideContainerCatchChainParams): AslDefinition {
+    const { length } = params;
+    const states: Record<string, AslState> = {};
+
+    for (let index = 0; index < length; index++) {
+        states[`Check${index}`] = {
+            Type: 'Choice',
+            Choices: [{ Variable: '$.map', BooleanEquals: true, Next: `Map${index}` }],
+            Default: index === length - 1 ? 'Done' : `Check${index + 1}`,
+        };
+        states[`Map${index}`] = {
+            Type: 'Map',
+            ItemProcessor: {
+                StartAt: `Work${index}`,
+                States: { [`Work${index}`]: { Type: 'Pass', End: true } },
+            },
+            End: true,
+            Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Failed' }],
+        };
+    }
+
+    states.Done = { Type: 'Succeed' };
+    states.Failed = { Type: 'Fail' };
+
+    return { StartAt: 'Check0', States: states };
+}
+
 interface BuildChoiceFanInChainParams {
     /** Number of Choice states in the chain */
     length: number;
