@@ -1358,6 +1358,276 @@ describe('Container boxes across the flow axis', () => {
     });
 });
 
+describe('Catch handlers of containers', () => {
+    const LAYOUTS = ['TB', 'BT', 'LR', 'RL'] as const;
+    const catchInto = (next: string): Pick<AslState, 'Catch'> => ({
+        Catch: [{ ErrorEquals: ['States.ALL'], Next: next }],
+    });
+    const forkInto = (state: Partial<AslState>): AslState => ({
+        Type: 'Parallel',
+        Branches: ['Left', 'Right'].map((id) => ({ StartAt: id, States: { [id]: { Type: 'Pass', End: true } } })),
+        ...state,
+    });
+    const nestedIn = (inner: AslState): AslDefinition => ({
+        StartAt: 'First',
+        States: {
+            First: { Type: 'Pass', Next: 'Outer' },
+            Outer: {
+                Type: 'Map',
+                ItemProcessor: { StartAt: 'Each', States: { Each: inner, Failed: { Type: 'Fail' } } },
+                Next: 'Done',
+            },
+            Done: { Type: 'Succeed' },
+        },
+    });
+    const nested: [string, AslDefinition][] = [
+        ['a Map', nestedIn({ ...mapState({ next: 'Done', prefix: 'Work' }), Next: undefined, End: true, ...catchInto('Failed') })],
+        ['a Parallel', nestedIn(forkInto({ End: true, ...catchInto('Failed') }))],
+    ];
+
+    describe.each(LAYOUTS)('%s', (layout) => {
+        it.each(nested)('ranks the handler of %s after it, inside the enclosing box', (_name, definition) => {
+            const { result } = layoutOf({ definition, layout });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Failed').start).toBeGreaterThanOrEqual(span('Each').end);
+            expect(span('Outer').start).toBeGreaterThanOrEqual(span('First').end);
+            expect(span('Outer').end).toBeGreaterThanOrEqual(span('Failed').end);
+        });
+
+        it('ranks the handler of a Map that can only fail after it', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'Main',
+                    States: {
+                        Main: {
+                            Type: 'Map',
+                            ItemProcessor: {
+                                StartAt: 'Check',
+                                States: { Check: { Type: 'Pass', Next: 'Reject' }, Reject: { Type: 'Fail' } },
+                            },
+                            End: true,
+                            ...catchInto('Failed'),
+                        },
+                        Failed: { Type: 'Fail' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Failed').start).toBeGreaterThanOrEqual(span('Main').end);
+        });
+
+        it('ranks a handler that retries the container after it', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'First',
+                    States: {
+                        First: { Type: 'Pass', Next: 'Fork' },
+                        Fork: forkInto({ Next: 'Done', ...catchInto('Fix') }),
+                        Fix: { Type: 'Pass', Next: 'Fork' },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Fork').start).toBeGreaterThanOrEqual(span('First').end);
+            expect(span('Fix').start).toBeGreaterThanOrEqual(span('Fork').end);
+            expect(span('Left').centre).toBeCloseTo(span('Right').centre, 6);
+        });
+
+        it('ranks a handler that is itself a container after it', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'Main',
+                    States: {
+                        Main: { ...mapState({ next: 'Done', prefix: 'Main' }), ...catchInto('Cleanup') },
+                        Cleanup: forkInto({ End: true }),
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Cleanup').start).toBeGreaterThanOrEqual(span('Main').end);
+        });
+
+        it('ranks a handler that takes several states to rejoin the flow after the container', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'First',
+                    States: {
+                        First: { Type: 'Pass', Next: 'Outer' },
+                        Outer: {
+                            Type: 'Map',
+                            ItemProcessor: {
+                                StartAt: 'Each',
+                                States: {
+                                    Each: { ...mapState({ next: 'Last', prefix: 'Each' }), ...catchInto('Fix1') },
+                                    Fix1: { Type: 'Pass', Next: 'Fix2' },
+                                    Fix2: { Type: 'Pass', Next: 'Fix3' },
+                                    Fix3: { Type: 'Pass', Next: 'Last' },
+                                    Last: { Type: 'Pass', End: true },
+                                },
+                            },
+                            End: true,
+                        },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Fix1').start).toBeGreaterThanOrEqual(span('Each').end);
+            expect(span('Outer').start).toBeGreaterThanOrEqual(span('First').end);
+        });
+
+        it('leaves the ResultWriter of a Map that can only fail where it was', () => {
+            const definition: AslDefinition = {
+                StartAt: 'Main',
+                States: {
+                    Main: {
+                        Type: 'Map',
+                        ItemProcessor: {
+                            ProcessorConfig: { Mode: 'DISTRIBUTED', ExecutionType: 'STANDARD' },
+                            StartAt: 'Reject',
+                            States: { Reject: { Type: 'Fail' } },
+                        },
+                        ResultWriter: {
+                            Resource: 'arn:aws:states:::s3:putObject',
+                            Parameters: { Bucket: 'results', Prefix: 'out' },
+                        },
+                        End: true,
+                    } as AslState,
+                },
+            };
+            const { parsed, result } = layoutOf({ definition, layout });
+            const writer = parsed.find((node) => /ResultWriter/i.test(`${node.id} ${node.type}`));
+            const span = spanAlong({ layout, result });
+
+            expect(span(writer?.id ?? '').start).toBeLessThan(span('Main').end);
+        });
+
+        it('ranks a handler that retries through an earlier Choice after the container', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'First',
+                    States: {
+                        First: { Type: 'Pass', Next: 'Check' },
+                        Check: {
+                            Type: 'Choice',
+                            Choices: [{ Variable: '$.done', BooleanEquals: true, Next: 'Done' }],
+                            Default: 'Work',
+                        },
+                        Work: { ...mapState({ next: 'Done', prefix: 'Work' }), ...catchInto('Fix') },
+                        Fix: { Type: 'Pass', Next: 'Check' },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Fix').start).toBeGreaterThanOrEqual(span('Work').end);
+        });
+
+        it('ranks the handler of a Map that can only fail after it when the handler leads to its Next', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'First',
+                    States: {
+                        First: { Type: 'Pass', Next: 'Work' },
+                        Work: {
+                            Type: 'Map',
+                            ItemProcessor: { StartAt: 'Reject', States: { Reject: { Type: 'Fail' } } },
+                            Next: 'Done',
+                            ...catchInto('Fix'),
+                        },
+                        Fix: { Type: 'Pass', Next: 'Done' },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Fix').start).toBeGreaterThanOrEqual(span('Work').end);
+        });
+
+        it('keeps the order of a loop after the container when its catch enters the loop midway', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'Main',
+                    States: {
+                        Main: { ...mapState({ next: 'ForkA', prefix: 'Main' }), ...catchInto('ForkB') },
+                        ForkA: forkInto({ Next: 'ForkB' }),
+                        ForkB: {
+                            Type: 'Parallel',
+                            Branches: ['Up', 'Down'].map((id) => ({
+                                StartAt: id,
+                                States: { [id]: { Type: 'Pass', End: true } },
+                            })),
+                            Next: 'Again',
+                        },
+                        Again: {
+                            Type: 'Choice',
+                            Choices: [{ Variable: '$.again', BooleanEquals: true, Next: 'ForkA' }],
+                            Default: 'Done',
+                        },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const span = spanAlong({ layout, result });
+
+            expect(span('ForkA').start).toBeGreaterThanOrEqual(span('Main').end);
+            expect(span('ForkB').start).toBeGreaterThanOrEqual(span('ForkA').end);
+        });
+
+        it('keeps a handler that rejoins the flow beside the container, off its Next edge', () => {
+            const { result } = layoutOf({
+                definition: {
+                    StartAt: 'Fork',
+                    States: {
+                        Fork: forkInto({ Next: 'Done', ...catchInto('Fix') }),
+                        Fix: { Type: 'Pass', Next: 'Notify' },
+                        Notify: { Type: 'Pass', Next: 'Done' },
+                        Done: { Type: 'Succeed' },
+                    },
+                },
+                layout,
+            });
+            const across = spanAlong({ layout: isVerticalLayout(layout) ? 'LR' : 'TB', result });
+            const gapToFork = (id: string): number =>
+                Math.max(across(id).start, across('Fork').start) - Math.min(across(id).end, across('Fork').end);
+
+            expect(gapToFork('Fix')).toBeGreaterThanOrEqual(0);
+            expect(gapToFork('Notify')).toBeGreaterThanOrEqual(0);
+        });
+
+        it('leaves the flow alone when the catch leads back to an earlier state', () => {
+            const definitionWith = (state: Pick<AslState, 'Catch'>): AslDefinition => ({
+                StartAt: 'First',
+                States: {
+                    First: { Type: 'Pass', Next: 'Fork' },
+                    Fork: forkInto({ Next: 'Done', ...state }),
+                    Done: { Type: 'Succeed' },
+                },
+            });
+            const { result } = layoutOf({ definition: definitionWith(catchInto('First')), layout });
+            const { result: withoutCatch } = layoutOf({ definition: definitionWith({}), layout });
+
+            const positionsOf = ({ nodes }: LayoutResult) => nodes.map(({ id, x, y }) => ({ id, x, y }));
+            expect(positionsOf(result)).toEqual(positionsOf(withoutCatch));
+        });
+    });
+});
+
 describe('Shared catch handlers', () => {
     const layoutOf = (definition: AslDefinition, layout: LayoutDirection = 'TB', rankSeparation = 50) => {
         const { nodes, edges } = parseAsl({ definition });

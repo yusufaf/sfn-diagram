@@ -66,6 +66,75 @@ export function buildSharedCatchChain(params: BuildSharedCatchChainParams): AslD
     return { StartAt: 'Step0', States: states };
 }
 
+interface BuildContainerCatchChainParams {
+    /** Number of Map states in the chain */
+    length: number;
+}
+
+/**
+ * Build a chain of Map states that each `Catch` into one shared `Failed` handler - the
+ * container twin of {@link buildSharedCatchChain}.
+ */
+export function buildContainerCatchChain(params: BuildContainerCatchChainParams): AslDefinition {
+    const { length } = params;
+    const states: Record<string, AslState> = {};
+
+    for (let index = 0; index < length; index++) {
+        const isLast = index === length - 1;
+        states[`Map${index}`] = {
+            Type: 'Map',
+            ItemProcessor: {
+                StartAt: `Work${index}`,
+                States: { [`Work${index}`]: { Type: 'Pass', End: true } },
+            },
+            Next: isLast ? 'Done' : `Map${index + 1}`,
+            Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Failed' }],
+        };
+    }
+
+    states.Done = { Type: 'Succeed' };
+    states.Failed = { Type: 'Fail' };
+
+    return { StartAt: 'Map0', States: states };
+}
+
+interface BuildSideContainerCatchChainParams {
+    /** Number of Choice states in the chain, each with one Map beside it */
+    length: number;
+}
+
+/**
+ * Build a chain of Choice states that each branch to a Map ending the flow, every Map
+ * catching into one shared `Failed`. Unlike {@link buildContainerCatchChain}, no Map
+ * leads to another, so none of their catch edges is redundant.
+ */
+export function buildSideContainerCatchChain(params: BuildSideContainerCatchChainParams): AslDefinition {
+    const { length } = params;
+    const states: Record<string, AslState> = {};
+
+    for (let index = 0; index < length; index++) {
+        states[`Check${index}`] = {
+            Type: 'Choice',
+            Choices: [{ Variable: '$.map', BooleanEquals: true, Next: `Map${index}` }],
+            Default: index === length - 1 ? 'Done' : `Check${index + 1}`,
+        };
+        states[`Map${index}`] = {
+            Type: 'Map',
+            ItemProcessor: {
+                StartAt: `Work${index}`,
+                States: { [`Work${index}`]: { Type: 'Pass', End: true } },
+            },
+            End: true,
+            Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Failed' }],
+        };
+    }
+
+    states.Done = { Type: 'Succeed' };
+    states.Failed = { Type: 'Fail' };
+
+    return { StartAt: 'Check0', States: states };
+}
+
 interface BuildChoiceFanInChainParams {
     /** Number of Choice states in the chain */
     length: number;

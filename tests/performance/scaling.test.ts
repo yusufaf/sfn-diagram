@@ -2,17 +2,20 @@ import { describe, expect, test } from 'vitest';
 import { generateSvg, generateMermaid } from '../../src';
 import { parseAsl } from '../../src/AslParser';
 import { computeCollapsePlan } from '../../src/graph';
+import { findRejoiningCatchEdges, selectContainerCatchLinks } from '../../src/layout/containerCatchEdges';
 import { applySubstitutions, resolveIntrinsics } from '../../src/cfn/intrinsics';
 import { evaluateHclLiteral } from '../../src/terraform/hclExpression';
 import { tokenizeHcl } from '../../src/terraform/hclLexer';
 import { quoteBarePlaceholders } from '../../src/utils/barePlaceholders';
-import type { AslDefinition, AslState } from '../../src';
+import type { AslDefinition, AslState, GraphEdge } from '../../src';
 import {
     buildChoiceFanInChain,
+    buildContainerCatchChain,
     buildLinearChain,
     buildNestedContainerChain,
     buildParallel,
     buildSharedCatchChain,
+    buildSideContainerCatchChain,
     buildWideChoice,
 } from './fixtures';
 
@@ -232,6 +235,26 @@ describe('layout scaling', () => {
         expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
     });
 
+    test('shared Catch layout scales roughly linearly with container count', { timeout: 60_000 }, () => {
+        // Only the last container's Catch edge is ranked. Ranking all of them would give
+        // each one a dummy node per rank down to the shared handler.
+        const { ratio } = measureLayoutRatio({
+            build: (size) => buildContainerCatchChain({ length: size }),
+            large: 200,
+            small: 25,
+        });
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+    });
+
+    test('containers on side branches share a Catch handler roughly linearly', { timeout: 60_000 }, () => {
+        const { ratio } = measureLayoutRatio({
+            build: (size) => buildSideContainerCatchChain({ length: size }),
+            large: 200,
+            small: 25,
+        });
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+    });
+
     test('nested container layout stays well below quadratic in container count', { timeout: 60_000 }, () => {
         // 76 -> 601 parsed nodes (61 -> 481 laid out by dagre). The sizes stay small
         // because dagre's own exponent on this shape grows with the graph.
@@ -271,6 +294,53 @@ describe('layout scaling', () => {
             build: (size) => buildChoiceFanInChain({ length: size }),
             large: 128,
             small: 16,
+        });
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+    });
+});
+
+describe('container catch edge scaling', () => {
+    // Timed on their own: inside a whole layout, dagre's cost hides them.
+    const ratioOf = (prepare: (size: number) => () => void): number => {
+        const small = prepare(1000);
+        const large = prepare(8000);
+        small();
+        const smallTime = minTimeMs({ fn: small, runs: 7 });
+        return minTimeMs({ fn: large, runs: 3 }) / smallTime;
+    };
+
+    test('ranks a chain of containers that each have their own handler roughly linearly', { timeout: 60_000 }, () => {
+        const ratio = ratioOf((size) => {
+            const steps = Array.from({ length: size }, (_, index) => index);
+            const candidates = steps.flatMap((step) =>
+                ['Left', 'Right'].map((side) => ({ edgeId: `${step}`, from: `${side}${step}`, to: `Failed${step}` })),
+            );
+            const nodeIds = steps.flatMap((step) => [`Left${step}`, `Right${step}`, `Failed${step}`]);
+            const rankedEdges = steps.slice(1).flatMap((step) =>
+                ['Left', 'Right'].flatMap((from) =>
+                    ['Left', 'Right'].map((to) => ({ from: `${from}${step - 1}`, to: `${to}${step}` })),
+                ),
+            );
+            return () => void selectContainerCatchLinks({ candidates, nodeIds, rankedEdges });
+        });
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+    });
+
+    test('checks a shared handler with a long tail roughly linearly', { timeout: 60_000 }, () => {
+        const ratio = ratioOf((size) => {
+            const steps = Array.from({ length: size }, (_, index) => index);
+            const edgeOf = (edge: Pick<GraphEdge, 'from' | 'to' | 'type'>): GraphEdge => ({
+                ...edge,
+                id: `${edge.from}->${edge.to}`,
+            });
+            const catchEdges = steps.map((step) => edgeOf({ from: `Map${step}`, to: 'Tail0', type: 'error' }));
+            const edges = [
+                ...catchEdges,
+                ...steps.map((step) => edgeOf({ from: `Map${step}`, to: `Map${step + 1}`, type: 'normal' })),
+                ...steps.map((step) => edgeOf({ from: `Tail${step}`, to: `Tail${step + 1}`, type: 'normal' })),
+            ];
+            const childrenByContainer = new Map(steps.map((step) => [`Map${step}`, new Set([`Work${step}`])]));
+            return () => void findRejoiningCatchEdges({ catchEdges, childrenByContainer, edges });
         });
         expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
     });

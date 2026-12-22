@@ -18,6 +18,7 @@ import {
     routeCatchLanes,
     selectLaneCatchEdges,
 } from './catchLanes';
+import { findRejoiningCatchEdges, selectContainerCatchLinks } from './containerCatchEdges';
 import {
     type FlowCut,
     crossLayoutOf,
@@ -149,7 +150,7 @@ function resolveEntryStates(params: ResolveEntryStatesParams): string[] {
 }
 
 /** How an edge takes part in dagre ranking. */
-type RankRole = 'entry' | 'exit' | 'plain' | 'skip';
+type RankRole = 'catch' | 'entry' | 'exit' | 'plain' | 'skip';
 
 /** Parameters for {@link rankRoleOf}. */
 interface RankRoleOfParams {
@@ -161,9 +162,11 @@ interface RankRoleOfParams {
 
 /**
  * How dagre ranks an edge. An "entry" edge is redirected onto its container's entry states
- * (or its hub), an "exit" edge from its container's end markers, a "plain" edge is ranked as
- * it is, and a "skip" edge is never ranked: a self-loop, or an edge that touches an open
- * container and is routed manually.
+ * (or its hub), an "exit" edge from its container's end markers, a "catch" edge leaves a
+ * container for its handler and is ranked from the states that end the container (see
+ * resolveCatchSources), but only where dagre needs it (see findRejoiningCatchEdges and
+ * selectContainerCatchLinks), a "plain" edge is ranked as it is, and a "skip" edge is never
+ * ranked: a self-loop, or an edge that touches an open container and is routed manually.
  *
  * A visual-only edge is normally routed manually too, except between two states that are
  * not open containers: a collapsed container's `-> Next` edge relies on that, since the
@@ -176,9 +179,45 @@ function rankRoleOf(params: RankRoleOfParams): RankRole {
     const toIsContainer = containerIds.has(edge.to);
     if (edge.visualOnly && (fromIsContainer || toIsContainer)) return 'skip';
     if (fromIsContainer && !toIsContainer && isMarkerId(edge.to)) return 'exit';
-    if (toIsContainer && !fromIsContainer) return 'entry';
-    if (fromIsContainer || toIsContainer) return 'skip';
+    // Any other edge out of a container, such as a Map's into its ResultWriter, is drawn only.
+    if (fromIsContainer) return edge.type === 'error' ? 'catch' : 'skip';
+    if (toIsContainer) return 'entry';
     return 'plain';
+}
+
+/** Parameters for {@link resolveCatchSources}. */
+interface ResolveCatchSourcesParams {
+    containerId: string;
+    /** Each open container's end markers. */
+    exitMarkersByContainer: Map<string, string[]>;
+    nodesById: Map<string, StateNode>;
+}
+
+/**
+ * The states an open container's catch edges are ranked from: its end markers, or every
+ * Fail inside it, at any depth, when it can only fail and so has no end marker.
+ *
+ * A container with both uses its markers alone. Its `Next` is ranked from them too, so
+ * ranking only the handler below a deeper Fail would stretch an enclosing box past the
+ * state after it.
+ */
+function resolveCatchSources(params: ResolveCatchSourcesParams): string[] {
+    const { containerId, exitMarkersByContainer, nodesById } = params;
+    const markers = exitMarkersByContainer.get(containerId) ?? [];
+    if (markers.length > 0) return markers;
+    const sources: string[] = [];
+    const visited = new Set([containerId]);
+    const collectFails = (id: string): void => {
+        for (const childId of nodesById.get(id)?.children ?? []) {
+            const child = nodesById.get(childId);
+            if (!child || visited.has(childId)) continue;
+            visited.add(childId);
+            if (isOpenContainer(child)) collectFails(childId);
+            else if (child.type === 'Fail') sources.push(childId);
+        }
+    };
+    collectFails(containerId);
+    return sources;
 }
 
 /** Parameters for {@link planEntryHubs}. */
@@ -249,6 +288,8 @@ function planEntryHubs(params: PlanEntryHubsParams): Map<string, EntryHub> {
 
 /** Parameters for {@link findContainerBackEdges}. */
 interface FindContainerBackEdgesParams {
+    /** The states each open container's catch edges are ranked from, from {@link resolveCatchSources}. */
+    catchSourcesByContainer: Map<string, string[]>;
     /** Ids of every open container. None of them is a dagre node. */
     containerIds: Set<string>;
     /** Every graph edge, before ranking filters them. */
@@ -260,6 +301,8 @@ interface FindContainerBackEdgesParams {
     isMarkerId: (id: string) => boolean;
     /** Every graph node, in the order dagre receives the layout nodes. */
     nodes: StateNode[];
+    /** Catch edges dagre never ranks, from {@link findRejoiningCatchEdges}. */
+    rejoiningEdgeIds: Set<string>;
 }
 
 /**
@@ -279,8 +322,16 @@ interface FindContainerBackEdgesParams {
  * the layout.
  */
 function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<string> {
-    const { containerIds, edges, entryChildrenByContainer, exitMarkersByContainer, isMarkerId, nodes } =
-        params;
+    const {
+        catchSourcesByContainer,
+        containerIds,
+        edges,
+        entryChildrenByContainer,
+        exitMarkersByContainer,
+        isMarkerId,
+        nodes,
+        rejoiningEdgeIds,
+    } = params;
     const multiEntryContainers = new Set(
         [...containerIds].filter(
             (containerId) =>
@@ -299,6 +350,7 @@ function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<strin
     for (const [containerId, children] of entryChildrenByContainer) {
         for (const child of children) link({ from: containerId, to: child });
     }
+    const catchEdges: GraphEdge[] = [];
     for (const edge of edges) {
         switch (rankRoleOf({ containerIds, edge, isMarkerId })) {
             case 'plain':
@@ -309,11 +361,22 @@ function findContainerBackEdges(params: FindContainerBackEdgesParams): Set<strin
                     link({ from: marker, to: edge.to });
                 }
                 break;
+            case 'catch':
+                if (!rejoiningEdgeIds.has(edge.id)) catchEdges.push(edge);
+                break;
             case 'entry':
                 link({ edgeId: edge.id, from: edge.from, to: edge.to });
                 break;
             case 'skip':
                 break;
+        }
+    }
+
+    // Linked last, so the search follows the flow before any catch edge. Entering a loop
+    // through a handler would pick the wrong edge to reverse.
+    for (const edge of catchEdges) {
+        for (const source of catchSourcesByContainer.get(edge.from) ?? []) {
+            link({ from: source, to: edge.to });
         }
     }
 
@@ -522,13 +585,30 @@ export class DagreLayout {
                 .filter((node) => isOpenContainer(node))
                 .map((node) => [node.id, (node.children ?? []).filter(isMarkerId)]),
         );
+        const catchSourcesByContainer = new Map(
+            [...containerIds].map((containerId) => [
+                containerId,
+                resolveCatchSources({ containerId, exitMarkersByContainer, nodesById }),
+            ]),
+        );
+        const rejoiningEdgeIds = findRejoiningCatchEdges({
+            catchEdges: edges.filter(
+                (edge) =>
+                    rankRoleOf({ containerIds, edge, isMarkerId }) === 'catch' &&
+                    (exitMarkersByContainer.get(edge.from) ?? []).length > 0,
+            ),
+            childrenByContainer: containerChildren,
+            edges,
+        });
         const backEdgeIds = findContainerBackEdges({
+            catchSourcesByContainer,
             containerIds,
             edges,
             entryChildrenByContainer,
             exitMarkersByContainer,
             isMarkerId,
             nodes,
+            rejoiningEdgeIds,
         });
         const entryHubs = planEntryHubs({
             containerIds,
@@ -558,9 +638,13 @@ export class DagreLayout {
         // sensitive to edge order: a reversed hub edge pushed in place mirrors layouts that
         // are correct today, so these go after the loop.
         const reversedHubEdges: RankedEdge[] = [];
+        const containerCatchEdges: GraphEdge[] = [];
         for (const edge of edges) {
             switch (rankRoleOf({ containerIds, edge, isMarkerId })) {
                 case 'skip':
+                    break;
+                case 'catch':
+                    containerCatchEdges.push(edge);
                     break;
                 case 'exit':
                     // The container ends its enclosing branch: rank that branch's end marker
@@ -632,6 +716,31 @@ export class DagreLayout {
             }
         }
         rankedEdges.push(...reversedHubEdges);
+
+        // Rank each container's catch handler below the container. Without this dagre never
+        // sees the edge, and a handler nothing else leads to lands on the first rank, where
+        // an enclosing container's box stretches up to it (#744).
+        const catchEdgesById = new Map(containerCatchEdges.map((edge) => [edge.id, edge]));
+        const containerCatchLinks = selectContainerCatchLinks({
+            candidates: containerCatchEdges.flatMap((edge) => {
+                if (rejoiningEdgeIds.has(edge.id)) return [];
+                const hubId = entryHubs.get(edge.to)?.hubId;
+                const handlerIds = !containerIds.has(edge.to)
+                    ? [edge.to]
+                    : hubId !== undefined
+                      ? [hubId]
+                      : resolveEntryStates({ containerId: edge.to, containerIds, entryChildrenByContainer });
+                return (catchSourcesByContainer.get(edge.from) ?? []).flatMap((source) =>
+                    handlerIds.map((handlerId) => ({ edgeId: edge.id, from: source, to: handlerId })),
+                );
+            }),
+            nodeIds: [...layoutNodes.map((node) => node.id), ...linkedHubIds],
+            rankedEdges,
+        });
+        for (const { edgeId, from, to } of containerCatchLinks) {
+            const edge = catchEdgesById.get(edgeId);
+            if (edge) rankedEdges.push({ edge, from, label: {}, name: `${edgeId}#catch#${from}#${to}`, to });
+        }
 
         // A catch handler that many states share would otherwise make dagre insert a
         // dummy node per rank for every long catch edge into it, which is quadratic.
