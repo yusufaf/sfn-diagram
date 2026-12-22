@@ -154,7 +154,7 @@
   },
   "dependencies": {
     "@dagrejs/dagre": "^2.0.0",
-    "minimatch": "^11.0.8",
+    "minimatch": "^11.0.10",
     "yaml": "^2.9.0"
   },
   "peerDependencies": {
@@ -192,7 +192,7 @@
       "js-yaml": ">=4.3.2 <5.0.0",
       "linkify-it": ">=5.0.2 <6.0.0",
       "markdown-it": ">=14.3.3 <15.0.0",
-      "minimatch": ">=11.0.8 <12.0.0",
+      "minimatch": ">=11.0.10 <12.0.0",
       "typedoc>minimatch": "^10.2.5",
       "nanoid": ">=3.3.17 <4.0.0",
       "picomatch": ">=4.0.4",
