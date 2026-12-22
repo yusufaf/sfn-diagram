@@ -115,6 +115,12 @@ function measureLayoutRatio(params: MeasureLayoutRatioParams): LayoutRatio {
 const LAYOUT_RATIO_LIMIT = 24;
 
 /**
+ * Limit for containers on side branches sharing a Catch handler. Healthy code measures
+ * about 17x locally and up to 27x on CI runners; ranking every Catch link measures 73-82x.
+ */
+const SIDE_CONTAINER_RATIO_LIMIT = 40;
+
+/**
  * At 8x the Parallels, the stacked layout is about 7.8x as tall today. Side by side
  * (container ranking broken) it is 1.0x and times a much cheaper, mostly disconnected
  * graph, which would pass the ratio check.
@@ -252,7 +258,7 @@ describe('layout scaling', () => {
             large: 200,
             small: 25,
         });
-        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+        expect(ratio).toBeLessThan(SIDE_CONTAINER_RATIO_LIMIT);
     });
 
     test('nested container layout stays well below quadratic in container count', { timeout: 60_000 }, () => {
@@ -482,7 +488,8 @@ describe('bare placeholder quoting scaling', () => {
     // ASL files are untrusted input to the Action and `comment gitlab`. When strict JSON
     // parsing fails, every bare `${` is checked for a placeholder name; looking ahead for
     // the closing brace from each one rescanned to the end of the text and was quadratic.
-    // 4x the input costs ~4x when linear and ~16x when quadratic; 8 sits clear of both.
+    // 4x the input costs 4-5x locally and up to 8.5x on CI runners when linear, and ~16x
+    // when quadratic; 12 sits clear of both.
     for (const [label, unit] of [
         ['repeated "${"', '${'],
         ['repeated "${name"', '${Name'],
@@ -496,7 +503,7 @@ describe('bare placeholder quoting scaling', () => {
             const small = time(32000);
             const large = time(128000);
 
-            expect(large / small).toBeLessThan(8);
+            expect(large / small).toBeLessThan(12);
         });
     }
 });
