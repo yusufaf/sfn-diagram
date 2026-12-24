@@ -34,20 +34,70 @@ function measureDepths(params: MeasureDepthsParams): Map<string, number> {
     return depths;
 }
 
-/** One dagre edge that ranks a container's catch handler below the container. */
-export interface ContainerCatchLink {
-    /** Id of the catch edge this link stands for. */
+/** One dagre edge that ranks what follows a container, such as its catch handler, below it. */
+export interface ContainerEndLink {
+    /** Id of the edge out of the container this link stands for. */
     edgeId: string;
     /** A state or end marker that ends the container. */
     from: string;
-    /** The handler, or an entry state or hub when the handler is an open container. */
+    /** True when `from` is a Fail state rather than an end marker. */
+    fromFail?: boolean;
+    /** True when the edge leads to the container's `Next` or to the end marker it closes. */
+    leadsOn?: boolean;
+    /** What follows the container, or its entry state or hub when that is an open container. */
     to: string;
 }
 
-/** Parameters for {@link selectContainerCatchLinks}. */
-export interface SelectContainerCatchLinksParams {
-    /** Every link a container's catch edge could be ranked by. */
-    candidates: ContainerCatchLink[];
+/** Parameters for {@link findNeededFailLinks}. */
+interface FindNeededFailLinksParams {
+    /** The links from one container's Fail states to one target, deepest first. */
+    failLinks: ContainerEndLink[];
+    /** Every node id, each after all of its predecessors. */
+    orderedIds: string[];
+    /** Predecessors of each node, without cycles. */
+    predecessors: Map<string, string[]>;
+}
+
+/** The Fail links that rank a target below every Fail, without those the others imply. */
+function findNeededFailLinks(params: FindNeededFailLinksParams): Set<ContainerEndLink> {
+    const { failLinks, orderedIds, predecessors } = params;
+    const target = failLinks[0].to;
+    const position = orderedIds.indexOf(target);
+    const above = orderedIds.slice(0, position);
+    const upwards = orderedIds.slice(0, position + 1).reverse();
+    const unlinked = new Set(failLinks.map((link) => link.from));
+    const needed = new Set<ContainerEndLink>();
+    for (;;) {
+        // How many ranks each node is sure to be above the target. For a node that leads there,
+        // that is its longest path.
+        const lead = new Map([[target, 0]]);
+        for (const id of upwards) {
+            const ranks = lead.get(id);
+            if (ranks === undefined) continue;
+            for (const before of predecessors.get(id) ?? []) {
+                if (id === target && unlinked.has(before)) continue;
+                lead.set(before, Math.max(lead.get(before) ?? 0, ranks + 1));
+            }
+        }
+        // dagre keeps any other node right below the last one before it. Depth alone doesn't
+        // tell: a branch that nothing holds at the top moves down whole, its Fail included.
+        for (const id of above) {
+            if (lead.has(id)) continue;
+            const before = predecessors.get(id) ?? [];
+            const least = before.reduce((ranks, other) => Math.min(ranks, lead.get(other) ?? -Infinity), Infinity);
+            lead.set(id, before.length > 0 ? least - 1 : -Infinity);
+        }
+        const missing = failLinks.find((link) => unlinked.has(link.from) && (lead.get(link.from) ?? 0) < 1);
+        if (!missing) return needed;
+        needed.add(missing);
+        unlinked.delete(missing.from);
+    }
+}
+
+/** Parameters for {@link selectContainerEndLinks}. */
+export interface SelectContainerEndLinksParams {
+    /** Every link an edge out of a container could be ranked by. */
+    candidates: ContainerEndLink[];
     /** Every node id dagre lays out, in layout order. */
     nodeIds: string[];
     /** Every other edge dagre ranks. */
@@ -55,29 +105,32 @@ export interface SelectContainerCatchLinksParams {
 }
 
 /**
- * Pick the links dagre needs to rank each container's catch handler below the container.
+ * Pick the links dagre needs to rank what follows each container below the container: its
+ * catch handler, and its `Next` or the end marker of the branch it closes.
  *
- * The catch edge itself is drawn by hand, so a link only has to fix the order. Three kinds
- * are left out:
- * - A catch edge that leads back to an earlier state. It closes a loop, so its handler is
- *   already above the container.
+ * The edge itself is drawn by hand, so a link only has to fix the order. Four kinds are
+ * left out:
+ * - An edge that leads back to an earlier state. It closes a loop, so its target is already
+ *   above the container. Catch edges are dropped first, and a `Next` only when a loop is left.
  * - Once {@link CATCH_LANE_MIN_SOURCES} containers share one handler, every link but the
  *   deepest container's. dagre pays for every rank an edge crosses, so keeping them all is
  *   quadratic. The handler still lands below the deepest.
+ * - Once one container has that many Fail states, the links that the others imply (see
+ *   findNeededFailLinks), for the same reason.
  * - A link whose handler is already ranked below by a longer path, such as the first of two
  *   containers in a row that share a handler.
  *
  * Loops are broken first, and in an acyclic graph every edge that has a longer path beside
  * it can be dropped at once without losing any order.
  *
- * @param params.candidates - Every link a container's catch edge could be ranked by
+ * @param params.candidates - Every link an edge out of a container could be ranked by
  * @param params.nodeIds - Every node id dagre lays out, in layout order
  * @param params.rankedEdges - Every other edge dagre ranks
  * @returns The links to add to dagre, in the order of `candidates`
  *
  * @example
  * ```typescript
- * selectContainerCatchLinks({
+ * selectContainerEndLinks({
  *     candidates: [
  *         { edgeId: 'a', from: 'EndA', to: 'Failed' },
  *         { edgeId: 'b', from: 'EndB', to: 'Failed' },
@@ -88,32 +141,37 @@ export interface SelectContainerCatchLinksParams {
  * // [{ edgeId: 'b', from: 'EndB', to: 'Failed' }]
  * ```
  */
-export function selectContainerCatchLinks(params: SelectContainerCatchLinksParams): ContainerCatchLink[] {
+export function selectContainerEndLinks(params: SelectContainerEndLinksParams): ContainerEndLink[] {
     const { candidates, nodeIds, rankedEdges } = params;
     if (candidates.length === 0) return [];
 
-    const acyclicWith = (links: ContainerCatchLink[]): Map<string, string[]> =>
+    const acyclicWith = (links: ContainerEndLink[]): Map<string, string[]> =>
         buildAcyclicPredecessors({ edges: [...rankedEdges, ...links], nodeIds });
-    let predecessors = acyclicWith(candidates);
-    // A handler that is a container has one link per entry state. If any of them closes a
+    // A target that is a container has one link per entry state. If any of them closes a
     // loop the whole edge does, and ranking the rest would pull those branches down.
-    const loopEdgeIds = new Set(
-        candidates
-            .filter((link) => !predecessors.get(link.to)?.includes(link.from))
-            .map((link) => link.edgeId),
-    );
-    let links = candidates.filter((link) => !loopEdgeIds.has(link.edgeId));
-    if (links.length < candidates.length) predecessors = acyclicWith(links);
+    let links = candidates;
+    let predecessors = acyclicWith(links);
+    // Catch edges go first: a retry must not cost the container it leads to its `Next`.
+    for (const leadsOn of [false, true]) {
+        const loopEdgeIds = new Set(
+            links
+                .filter((link) => Boolean(link.leadsOn) === leadsOn && !predecessors.get(link.to)?.includes(link.from))
+                .map((link) => link.edgeId),
+        );
+        if (loopEdgeIds.size === 0) continue;
+        links = links.filter((link) => !loopEdgeIds.has(link.edgeId));
+        predecessors = acyclicWith(links);
+    }
     let depths = measureDepths({ nodeIds, predecessors });
 
-    const linksByHandler = new Map<string, ContainerCatchLink[]>();
+    const linksByHandler = new Map<string, ContainerEndLink[]>();
     for (const link of links) {
         const group = linksByHandler.get(link.to) ?? [];
         group.push(link);
         linksByHandler.set(link.to, group);
     }
     const depthOf = (id: string): number => depths.get(id) ?? 0;
-    const dropped = new Set<ContainerCatchLink>();
+    const dropped = new Set<ContainerEndLink>();
     for (const group of linksByHandler.values()) {
         if (new Set(group.map((link) => link.edgeId)).size < CATCH_LANE_MIN_SOURCES) continue;
         const deepest = group.reduce((best, link) => (depthOf(link.from) > depthOf(best.from) ? link : best));
@@ -121,12 +179,34 @@ export function selectContainerCatchLinks(params: SelectContainerCatchLinksParam
             if (link.edgeId !== deepest.edgeId) dropped.add(link);
         }
     }
-    if (dropped.size > 0) {
-        // Dropped links order nothing, so the paths below must not run through one.
+    // Dropped links order nothing, so the paths below must not run through one.
+    const removeDropped = (): void => {
+        if (dropped.size === 0) return;
         links = links.filter((link) => !dropped.has(link));
         predecessors = acyclicWith(links);
         depths = measureDepths({ nodeIds, predecessors });
+        dropped.clear();
+    };
+    removeDropped();
+
+    const failLinksByEdge = new Map<string, ContainerEndLink[]>();
+    for (const link of links) {
+        if (!link.fromFail) continue;
+        const key = JSON.stringify([link.edgeId, link.to]);
+        const group = failLinksByEdge.get(key) ?? [];
+        group.push(link);
+        failLinksByEdge.set(key, group);
     }
+    const orderedIds = [...nodeIds].sort((first, second) => depthOf(first) - depthOf(second));
+    for (const group of failLinksByEdge.values()) {
+        if (group.length < CATCH_LANE_MIN_SOURCES) continue;
+        group.sort((first, second) => depthOf(second.from) - depthOf(first.from));
+        const needed = findNeededFailLinks({ failLinks: group, orderedIds, predecessors });
+        for (const link of group) {
+            if (!needed.has(link)) dropped.add(link);
+        }
+    }
+    removeDropped();
 
     const sourcesByHandler = new Map<string, string[]>();
     for (const { from, to } of links) {

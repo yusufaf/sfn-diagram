@@ -1628,6 +1628,261 @@ describe('Catch handlers of containers', () => {
     });
 });
 
+describe('Containers with a branch that ends in a Fail', () => {
+    const branchOf = (...states: AslState[]): ((prefix: string) => AslDefinition) => (prefix) => ({
+        StartAt: `${prefix}0`,
+        States: Object.fromEntries(
+            states.map((state, index) => [
+                `${prefix}${index}`,
+                index < states.length - 1 ? { ...state, Next: `${prefix}${index + 1}` } : state,
+            ]),
+        ),
+    });
+    const succeeds = branchOf({ Type: 'Pass', End: true });
+    const failsLate = branchOf({ Type: 'Pass' }, { Type: 'Pass' }, { Type: 'Fail' });
+    // A Choice between ending the branch and a few steps to a Fail.
+    const checkOf = (fails: (prefix: string) => AslDefinition): AslDefinition => ({
+        StartAt: 'Valid',
+        States: {
+            Valid: {
+                Type: 'Choice',
+                Choices: [{ Variable: '$.valid', BooleanEquals: true, Next: 'Good' }],
+                Default: 'Bad0',
+            },
+            Good: { Type: 'Pass', End: true },
+            ...fails('Bad').States,
+        },
+    });
+    const forkOf = (id: string, state: Partial<AslState>): AslState => ({
+        Type: 'Parallel',
+        Branches: [succeeds(`${id}Work`), failsLate(`${id}Check`)],
+        ...state,
+    });
+    const after: Record<string, AslState> = { After: { Type: 'Pass', End: true } };
+    const onlyFails: AslState = { Type: 'Map', ItemProcessor: failsLate('Check'), Next: 'After' };
+
+    // Each machine, and the state or box that has to come after the box named first.
+    const machines: [string, AslDefinition, string, string][] = [
+        [
+            'a Parallel with a longer failing branch',
+            { StartAt: 'Fork', States: { Fork: forkOf('Fork', { Next: 'After' }), ...after } },
+            'Fork',
+            'After',
+        ],
+        ['a Map that can only fail', { StartAt: 'Work', States: { Work: onlyFails, ...after } }, 'Work', 'After'],
+        [
+            'a Parallel that leads to another',
+            {
+                StartAt: 'Fork',
+                States: { Fork: forkOf('Fork', { Next: 'Other' }), Other: forkOf('Other', { End: true }) },
+            },
+            'Fork',
+            'Other',
+        ],
+        [
+            'a Parallel that ends the branch of another',
+            {
+                StartAt: 'Outer',
+                States: {
+                    Outer: {
+                        Type: 'Parallel',
+                        Branches: [{ StartAt: 'Fork', States: { Fork: forkOf('Fork', { End: true }) } }],
+                        Next: 'After',
+                    },
+                    ...after,
+                },
+            },
+            'Outer',
+            'After',
+        ],
+        [
+            'a Map holding a handler that notifies, then fails',
+            {
+                StartAt: 'Outer',
+                States: {
+                    Outer: {
+                        Type: 'Map',
+                        ItemProcessor: {
+                            StartAt: 'Fork',
+                            States: {
+                                Fork: forkOf('Fork', {
+                                    Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Notify' }],
+                                    End: true,
+                                }),
+                                Notify: { Type: 'Pass', Next: 'Failed' },
+                                Failed: { Type: 'Fail' },
+                            },
+                        },
+                        Next: 'After',
+                    },
+                    ...after,
+                },
+            },
+            'Outer',
+            'After',
+        ],
+        [
+            'a Parallel that the next one retries',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fork: forkOf('Fork', { Next: 'After' }),
+                    After: {
+                        Type: 'Parallel',
+                        Branches: [succeeds('Save')],
+                        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Fork' }],
+                        End: true,
+                    },
+                },
+            },
+            'Fork',
+            'After',
+        ],
+        [
+            'a Parallel that a later Map leads back to',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fork: { Type: 'Parallel', Branches: [succeeds('Left'), succeeds('Right')], Next: 'More' },
+                    More: {
+                        Type: 'Choice',
+                        Choices: [{ Variable: '$.more', BooleanEquals: true, Next: 'Batch' }],
+                        Default: 'Done',
+                    },
+                    Batch: { Type: 'Map', ItemProcessor: checkOf(failsLate), Next: 'Fork' },
+                    Done: { Type: 'Succeed' },
+                },
+            },
+            'Fork',
+            'More',
+        ],
+        [
+            'a Parallel that the handler of the next Map leads back to',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fork: forkOf('Fork', { Next: 'After' }),
+                    After: {
+                        Type: 'Map',
+                        ItemProcessor: succeeds('Save'),
+                        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Fix' }],
+                        End: true,
+                    },
+                    Fix: { Type: 'Map', ItemProcessor: checkOf(failsLate), Next: 'Fork' },
+                },
+            },
+            'Fork',
+            'After',
+        ],
+        [
+            'a Parallel with many failing branches, one of which can sit lower',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fork: {
+                        Type: 'Parallel',
+                        Branches: [
+                            branchOf(...Array<AslState>(6).fill({ Type: 'Pass' }), { Type: 'Fail' })('Deep'),
+                            failsLate('Second'),
+                            failsLate('Third'),
+                            checkOf(failsLate),
+                        ],
+                        Next: 'After',
+                    },
+                    ...after,
+                },
+            },
+            'Fork',
+            'After',
+        ],
+    ];
+
+    describe.each(['TB', 'BT', 'LR', 'RL'] as const)('%s', (layout) => {
+        it.each(machines)('ranks what follows %s after its box', (_name, definition, box, next) => {
+            const { result } = layoutOf({ definition, layout });
+            const span = spanAlong({ layout, result });
+
+            expect(span(next).start).toBeGreaterThanOrEqual(span(box).end);
+        });
+
+        it('ranks the end marker of the branch a failing Parallel closes after its box', () => {
+            const [, definition] = machines[3];
+            const { result } = layoutOf({ definition, layout });
+            const span = spanAlong({ layout, result });
+
+            expect(span(branchEndMarkerId('Outer', 0)).start).toBeGreaterThanOrEqual(span('Fork').end);
+        });
+
+        it('ranks a handler after a Fail deeper than the end marker', () => {
+            const definition: AslDefinition = {
+                StartAt: 'Fork',
+                States: {
+                    Fork: forkOf('Fork', {
+                        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Failed' }],
+                        End: true,
+                    }),
+                    Failed: { Type: 'Fail' },
+                },
+            };
+            const { result } = layoutOf({ definition, layout });
+            const span = spanAlong({ layout, result });
+
+            expect(span('Failed').start).toBeGreaterThanOrEqual(span('Fork').end);
+        });
+    });
+
+    it.each(['TB', 'LR'] as const)('keeps an early Fail right after the state that leads to it (%s)', (layout) => {
+        const definition: AslDefinition = {
+            StartAt: 'Each',
+            States: {
+                Each: {
+                    Type: 'Map',
+                    ItemProcessor: {
+                        StartAt: 'Check',
+                        States: {
+                            Check: {
+                                Type: 'Choice',
+                                Choices: [{ Variable: '$.valid', BooleanEquals: true, Next: 'Process' }],
+                                Default: 'Reject',
+                            },
+                            Process: { Type: 'Pass', Next: 'Save' },
+                            Save: { Type: 'Pass', End: true },
+                            Reject: { Type: 'Fail' },
+                        },
+                    },
+                    Next: 'After',
+                },
+                ...after,
+            },
+        };
+        const { result } = layoutOf({ definition, layout });
+        const span = spanAlong({ layout, result });
+
+        expect(span('Reject').centre).toBeCloseTo(span('Process').centre, 6);
+    });
+
+    it.each(['TB', 'LR'] as const)('keeps every Parallel in a chain at the size it has alone (%s)', (layout) => {
+        const chainOf = (length: number): AslDefinition => ({
+            StartAt: 'Fork0',
+            States: {
+                ...Object.fromEntries(
+                    Array.from({ length }, (_, index) => [
+                        `Fork${index}`,
+                        forkOf(`Fork${index}`, { Next: index < length - 1 ? `Fork${index + 1}` : 'After' }),
+                    ]),
+                ),
+                ...after,
+            },
+        });
+        const alone = sizeAcross({ layout, result: layoutOf({ definition: chainOf(1), layout }).result })('Fork0');
+        const sizeOf = sizeAcross({ layout, result: layoutOf({ definition: chainOf(6), layout }).result });
+
+        for (let index = 0; index < 6; index++) {
+            expect(sizeOf(`Fork${index}`), `Fork${index}`).toBeCloseTo(alone, 6);
+        }
+    });
+});
+
 describe('Shared catch handlers', () => {
     const layoutOf = (definition: AslDefinition, layout: LayoutDirection = 'TB', rankSeparation = 50) => {
         const { nodes, edges } = parseAsl({ definition });
