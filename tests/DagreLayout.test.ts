@@ -1,4 +1,5 @@
-import { describe, it, expect } from 'vitest';
+import dagre from '@dagrejs/dagre';
+import { describe, it, expect, vi } from 'vitest';
 import { readdirSync, readFileSync } from 'fs';
 import { join } from 'path';
 import { DagreLayout, type LayoutResult } from '../src/layout';
@@ -1653,19 +1654,52 @@ describe('Containers with a branch that ends in a Fail', () => {
             ...fails('Bad').States,
         },
     });
-    const forkOf = (id: string, state: Partial<AslState>): AslState => ({
+    const forkOf = ({ id, ...state }: Partial<AslState> & { id: string }): AslState => ({
         Type: 'Parallel',
         Branches: [succeeds(`${id}Work`), failsLate(`${id}Check`)],
         ...state,
     });
     const after: Record<string, AslState> = { After: { Type: 'Pass', End: true } };
+    const failsAtOnce = branchOf({ Type: 'Fail' });
+    interface WideOfParams {
+        branch: (prefix: string) => AslDefinition;
+        prefix: string;
+        size: number;
+    }
+    const wideOf = ({ branch, prefix, size }: WideOfParams): AslDefinition[] =>
+        Array.from({ length: size }, (_, index) => branch(`${prefix}${index}x`));
+    interface ManyHandlersOfParams {
+        handler: AslState;
+        size: number;
+    }
+    // A Parallel with `size` failing branches that catches into as many handlers.
+    const manyHandlersOf = ({ handler, size }: ManyHandlersOfParams): AslDefinition => ({
+        StartAt: 'Fork',
+        States: {
+            Fork: {
+                Type: 'Parallel',
+                Branches: [
+                    succeeds('Work'),
+                    failsLate('Late'),
+                    ...wideOf({ branch: failsAtOnce, prefix: 'Bad', size: size - 1 }),
+                ],
+                Catch: Array.from({ length: size }, (_, index) => ({
+                    ErrorEquals: [`Error${index}`],
+                    Next: `Handler${index}`,
+                })),
+                Next: 'After',
+            },
+            ...after,
+            ...Object.fromEntries(Array.from({ length: size }, (_, index) => [`Handler${index}`, handler])),
+        },
+    });
     const onlyFails: AslState = { Type: 'Map', ItemProcessor: failsLate('Check'), Next: 'After' };
 
     // Each machine, and the state or box that has to come after the box named first.
     const machines: [string, AslDefinition, string, string][] = [
         [
             'a Parallel with a longer failing branch',
-            { StartAt: 'Fork', States: { Fork: forkOf('Fork', { Next: 'After' }), ...after } },
+            { StartAt: 'Fork', States: { Fork: forkOf({ id: 'Fork', Next: 'After' }), ...after } },
             'Fork',
             'After',
         ],
@@ -1674,7 +1708,7 @@ describe('Containers with a branch that ends in a Fail', () => {
             'a Parallel that leads to another',
             {
                 StartAt: 'Fork',
-                States: { Fork: forkOf('Fork', { Next: 'Other' }), Other: forkOf('Other', { End: true }) },
+                States: { Fork: forkOf({ id: 'Fork', Next: 'Other' }), Other: forkOf({ id: 'Other', End: true }) },
             },
             'Fork',
             'Other',
@@ -1686,7 +1720,7 @@ describe('Containers with a branch that ends in a Fail', () => {
                 States: {
                     Outer: {
                         Type: 'Parallel',
-                        Branches: [{ StartAt: 'Fork', States: { Fork: forkOf('Fork', { End: true }) } }],
+                        Branches: [{ StartAt: 'Fork', States: { Fork: forkOf({ id: 'Fork', End: true }) } }],
                         Next: 'After',
                     },
                     ...after,
@@ -1705,7 +1739,8 @@ describe('Containers with a branch that ends in a Fail', () => {
                         ItemProcessor: {
                             StartAt: 'Fork',
                             States: {
-                                Fork: forkOf('Fork', {
+                                Fork: forkOf({
+                                    id: 'Fork',
                                     Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Notify' }],
                                     End: true,
                                 }),
@@ -1726,7 +1761,7 @@ describe('Containers with a branch that ends in a Fail', () => {
             {
                 StartAt: 'Fork',
                 States: {
-                    Fork: forkOf('Fork', { Next: 'After' }),
+                    Fork: forkOf({ id: 'Fork', Next: 'After' }),
                     After: {
                         Type: 'Parallel',
                         Branches: [succeeds('Save')],
@@ -1761,7 +1796,7 @@ describe('Containers with a branch that ends in a Fail', () => {
             {
                 StartAt: 'Fork',
                 States: {
-                    Fork: forkOf('Fork', { Next: 'After' }),
+                    Fork: forkOf({ id: 'Fork', Next: 'After' }),
                     After: {
                         Type: 'Map',
                         ItemProcessor: succeeds('Save'),
@@ -1795,7 +1830,107 @@ describe('Containers with a branch that ends in a Fail', () => {
             'Fork',
             'After',
         ],
+        [
+            'a Parallel of which every branch fails, before another',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fork: { Type: 'Parallel', Branches: [failsLate('Left'), failsLate('Right')], Next: 'After' },
+                    After: { Type: 'Parallel', Branches: [succeeds('Save'), succeeds('Send')], End: true },
+                },
+            },
+            'Fork',
+            'After',
+        ],
+        [
+            'a Parallel that a later one with many failing branches retries',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fork: { Type: 'Parallel', Branches: [succeeds('Left'), succeeds('Right')], Next: 'After' },
+                    After: {
+                        Type: 'Parallel',
+                        Branches: [succeeds('Save'), ...wideOf({ branch: failsLate, prefix: 'Bad', size: 3 })],
+                        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Fork' }],
+                        End: true,
+                    },
+                },
+            },
+            'Fork',
+            'After',
+        ],
+        [
+            'a Parallel with many failing branches and many handlers',
+            manyHandlersOf({ handler: { Type: 'Fail' }, size: 4 }),
+            'Fork',
+            'After',
+        ],
+        [
+            'a Parallel with many handlers, the last handler,',
+            manyHandlersOf({ handler: { Type: 'Fail' }, size: 4 }),
+            'Fork',
+            'Handler3',
+        ],
     ];
+
+    // Counted rather than timed: dagre's time grows with these edges, and a count can't flake.
+    it.each<[string, (size: number) => AslDefinition]>([
+        [
+            'the Next is as wide as the failing Parallel',
+            (size) => ({
+                StartAt: 'Fork',
+                States: {
+                    Fork: {
+                        Type: 'Parallel',
+                        Branches: wideOf({ branch: failsAtOnce, prefix: 'Bad', size }),
+                        Next: 'Wide',
+                    },
+                    Wide: {
+                        Type: 'Parallel',
+                        Branches: wideOf({ branch: succeeds, prefix: 'Good', size }),
+                        End: true,
+                    },
+                },
+            }),
+        ],
+        [
+            'the handler is as wide as the failing Parallel',
+            (size) => ({
+                StartAt: 'Fork',
+                States: {
+                    Fork: {
+                        Type: 'Parallel',
+                        Branches: [succeeds('Work'), ...wideOf({ branch: failsAtOnce, prefix: 'Bad', size })],
+                        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Wide' }],
+                        Next: 'After',
+                    },
+                    Wide: {
+                        Type: 'Parallel',
+                        Branches: wideOf({ branch: succeeds, prefix: 'Good', size }),
+                        End: true,
+                    },
+                    ...after,
+                },
+            }),
+        ],
+        [
+            'there are as many handlers as failing branches',
+            (size) => manyHandlersOf({ handler: { Type: 'Fail' }, size }),
+        ],
+    ])('gives dagre a linear number of edges when %s', (_name, build) => {
+        const layoutSpy = vi.spyOn(dagre, 'layout');
+        try {
+            const [small, large] = [20, 40].map((size) => {
+                layoutOf({ definition: build(size), layout: 'TB' });
+                return layoutSpy.mock.lastCall?.[0].edgeCount() ?? NaN;
+            });
+            // Twice the size is twice the edges, where one link per pair is about four times.
+            expect(small).toBeGreaterThan(20);
+            expect(large / small).toBeLessThan(2.2);
+        } finally {
+            layoutSpy.mockRestore();
+        }
+    });
 
     describe.each(['TB', 'BT', 'LR', 'RL'] as const)('%s', (layout) => {
         it.each(machines)('ranks what follows %s after its box', (_name, definition, box, next) => {
@@ -1817,7 +1952,8 @@ describe('Containers with a branch that ends in a Fail', () => {
             const definition: AslDefinition = {
                 StartAt: 'Fork',
                 States: {
-                    Fork: forkOf('Fork', {
+                    Fork: forkOf({
+                        id: 'Fork',
                         Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Failed' }],
                         End: true,
                     }),
@@ -1861,6 +1997,77 @@ describe('Containers with a branch that ends in a Fail', () => {
         expect(span('Reject').centre).toBeCloseTo(span('Process').centre, 6);
     });
 
+    it.each(['TB', 'LR'] as const)('keeps a handler container level with the Next when few links lead to it (%s)', (layout) => {
+        const definition: AslDefinition = {
+            StartAt: 'Fork',
+            States: {
+                Fork: forkOf({ id: 'Fork', Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Wide' }], Next: 'After' }),
+                Wide: { Type: 'Parallel', Branches: wideOf({ branch: succeeds, prefix: 'Good', size: 2 }), End: true },
+                ...after,
+            },
+        };
+        const span = spanAlong({ layout, result: layoutOf({ definition, layout }).result });
+
+        expect(span('Good0x0').centre).toBeCloseTo(span('After').centre, 6);
+    });
+
+    // Positions from before Fail states were ranked (#747). Only a Fail may move a state.
+    it.each<[string, AslDefinition, Record<string, [number, number]>]>([
+        [
+            'many branches and many handlers, one of them wide',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fork: {
+                        Type: 'Parallel',
+                        Branches: wideOf({ branch: succeeds, prefix: 'Work', size: 4 }),
+                        Catch: ['Wide', 'Two', 'Three', 'Four'].map((handler) => ({
+                            ErrorEquals: [handler],
+                            Next: handler,
+                        })),
+                        Next: 'After',
+                    },
+                    Wide: { Type: 'Parallel', Branches: wideOf({ branch: succeeds, prefix: 'Good', size: 2 }), End: true },
+                    Two: { Type: 'Succeed' },
+                    Three: { Type: 'Succeed' },
+                    Four: { Type: 'Succeed' },
+                    ...after,
+                },
+            },
+            { After: [1080, 250], Fork: [655, 75], Four: [230, 250], Two: [570, 250], Wide: [825, 275] },
+        ],
+        [
+            'a handler that retries itself and the start',
+            {
+                StartAt: 'Fork',
+                States: {
+                    Fix: {
+                        Type: 'Parallel',
+                        Branches: wideOf({ branch: succeeds, prefix: 'Fix', size: 2 }),
+                        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Fork' }],
+                        Next: 'Fix',
+                    },
+                    Save: {
+                        Type: 'Parallel',
+                        Branches: [succeeds('Save')],
+                        Catch: [{ ErrorEquals: ['States.ALL'], Next: 'Fix' }],
+                        Next: 'After',
+                    },
+                    Fork: { Type: 'Parallel', Branches: wideOf({ branch: succeeds, prefix: 'Work', size: 2 }), Next: 'Save' },
+                    ...after,
+                },
+            },
+            { After: [110, 426], Fix: [267.5, 561], Fork: [165, 75], Save: [165, 275] },
+        ],
+    ])('leaves a machine without a Fail where it was: %s', (_name, definition, expected) => {
+        const { result } = layoutOf({ definition, layout: 'TB' });
+
+        for (const [id, position] of Object.entries(expected)) {
+            const { x, y } = findLaidOutNode({ id, result });
+            expect([x, y], id).toEqual(position);
+        }
+    });
+
     it.each(['TB', 'LR'] as const)('keeps every Parallel in a chain at the size it has alone (%s)', (layout) => {
         const chainOf = (length: number): AslDefinition => ({
             StartAt: 'Fork0',
@@ -1868,7 +2075,7 @@ describe('Containers with a branch that ends in a Fail', () => {
                 ...Object.fromEntries(
                     Array.from({ length }, (_, index) => [
                         `Fork${index}`,
-                        forkOf(`Fork${index}`, { Next: index < length - 1 ? `Fork${index + 1}` : 'After' }),
+                        forkOf({ id: `Fork${index}`, Next: index < length - 1 ? `Fork${index + 1}` : 'After' }),
                     ]),
                 ),
                 ...after,

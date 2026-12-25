@@ -120,9 +120,6 @@ export interface SelectContainerEndLinksParams {
  * - A link whose handler is already ranked below by a longer path, such as the first of two
  *   containers in a row that share a handler.
  *
- * Loops are broken first, and in an acyclic graph every edge that has a longer path beside
- * it can be dropped at once without losing any order.
- *
  * @param params.candidates - Every link an edge out of a container could be ranked by
  * @param params.nodeIds - Every node id dagre lays out, in layout order
  * @param params.rankedEdges - Every other edge dagre ranks
@@ -151,7 +148,9 @@ export function selectContainerEndLinks(params: SelectContainerEndLinksParams): 
     // loop the whole edge does, and ranking the rest would pull those branches down.
     let links = candidates;
     let predecessors = acyclicWith(links);
-    // Catch edges go first: a retry must not cost the container it leads to its `Next`.
+    // Loops are broken first: in an acyclic graph every edge that has a longer path beside it
+    // can be dropped at once without losing any order. Catch edges go before a `Next`: a retry
+    // must not cost the container it leads to its `Next`.
     for (const leadsOn of [false, true]) {
         const loopEdgeIds = new Set(
             links
