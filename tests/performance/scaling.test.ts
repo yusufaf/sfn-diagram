@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { generateSvg, generateMermaid } from '../../src';
 import { parseAsl } from '../../src/AslParser';
 import { computeCollapsePlan } from '../../src/graph';
-import { findRejoiningCatchEdges, selectContainerCatchLinks } from '../../src/layout/containerCatchEdges';
+import { findRejoiningCatchEdges, selectContainerEndLinks } from '../../src/layout/containerCatchEdges';
 import { applySubstitutions, resolveIntrinsics } from '../../src/cfn/intrinsics';
 import { evaluateHclLiteral } from '../../src/terraform/hclExpression';
 import { tokenizeHcl } from '../../src/terraform/hclLexer';
@@ -11,6 +11,7 @@ import type { AslDefinition, AslState, GraphEdge } from '../../src';
 import {
     buildChoiceFanInChain,
     buildContainerCatchChain,
+    buildFailingCheckChain,
     buildLinearChain,
     buildNestedContainerChain,
     buildParallel,
@@ -261,6 +262,17 @@ describe('layout scaling', () => {
         expect(ratio).toBeLessThan(SIDE_CONTAINER_RATIO_LIMIT);
     });
 
+    test('a Map with many Fail states scales roughly linearly', { timeout: 60_000 }, () => {
+        // The Fail states are above the state after the Map without a link of their own. Linking
+        // them all costs a dummy node per rank for each, and measures about 60x.
+        const { ratio } = measureLayoutRatio({
+            build: (size) => buildFailingCheckChain({ length: size }),
+            large: 160,
+            small: 20,
+        });
+        expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
+    });
+
     test('nested container layout stays well below quadratic in container count', { timeout: 60_000 }, () => {
         // 76 -> 601 parsed nodes (61 -> 481 laid out by dagre). The sizes stay small
         // because dagre's own exponent on this shape grows with the graph.
@@ -327,7 +339,7 @@ describe('container catch edge scaling', () => {
                     ['Left', 'Right'].map((to) => ({ from: `${from}${step - 1}`, to: `${to}${step}` })),
                 ),
             );
-            return () => void selectContainerCatchLinks({ candidates, nodeIds, rankedEdges });
+            return () => void selectContainerEndLinks({ candidates, nodeIds, rankedEdges });
         });
         expect(ratio).toBeLessThan(LAYOUT_RATIO_LIMIT);
     });

@@ -14,11 +14,12 @@ import {
 import { getTheme } from '../config/themes';
 import {
     CATCH_LANE_MIN_RANK_SEPARATION,
+    CATCH_LANE_MIN_SOURCES,
     findLaneCollisions,
     routeCatchLanes,
     selectLaneCatchEdges,
 } from './catchLanes';
-import { findRejoiningCatchEdges, selectContainerCatchLinks } from './containerCatchEdges';
+import { type ContainerEndLink, findRejoiningCatchEdges, selectContainerEndLinks } from './containerCatchEdges';
 import {
     type FlowCut,
     crossLayoutOf,
@@ -163,10 +164,13 @@ interface RankRoleOfParams {
 /**
  * How dagre ranks an edge. An "entry" edge is redirected onto its container's entry states
  * (or its hub), an "exit" edge from its container's end markers, a "catch" edge leaves a
- * container for its handler and is ranked from the states that end the container (see
- * resolveCatchSources), but only where dagre needs it (see findRejoiningCatchEdges and
- * selectContainerCatchLinks), a "plain" edge is ranked as it is, and a "skip" edge is never
- * ranked: a self-loop, or an edge that touches an open container and is routed manually.
+ * container for its handler and is ranked from the container's end markers and Fail states,
+ * but only where dagre needs it (see findRejoiningCatchEdges and selectContainerEndLinks),
+ * a "plain" edge is ranked as it is, and a "skip" edge is never ranked: a self-loop, or an
+ * edge that touches an open container and is routed manually.
+ *
+ * Whatever an "exit" or `-> Next` edge leads to is ranked below the container's Fail states
+ * as well, by the links selectContainerEndLinks picks.
  *
  * A visual-only edge is normally routed manually too, except between two states that are
  * not open containers: a collapsed container's `-> Next` edge relies on that, since the
@@ -185,26 +189,24 @@ function rankRoleOf(params: RankRoleOfParams): RankRole {
     return 'plain';
 }
 
-/** Parameters for {@link resolveCatchSources}. */
-interface ResolveCatchSourcesParams {
+// dagre's weight for the links that rank what follows a container below its Fail states.
+// Every other edge weighs 1. A lighter link keeps a Fail one rank below the state that leads
+// to it, where an equal one can pull it down to the end of the container. It must be a power
+// of two: dagre's network simplex sums weights and compares the sums to zero, so a weight
+// such as 0.1 that rounds makes it throw or never finish.
+const FAIL_LINK_WEIGHT = 0.25;
+
+/** Parameters for {@link resolveFailSources}. */
+interface ResolveFailSourcesParams {
     containerId: string;
-    /** Each open container's end markers. */
-    exitMarkersByContainer: Map<string, string[]>;
     nodesById: Map<string, StateNode>;
 }
 
-/**
- * The states an open container's catch edges are ranked from: its end markers, or every
- * Fail inside it, at any depth, when it can only fail and so has no end marker.
- *
- * A container with both uses its markers alone. Its `Next` is ranked from them too, so
- * ranking only the handler below a deeper Fail would stretch an enclosing box past the
- * state after it.
- */
-function resolveCatchSources(params: ResolveCatchSourcesParams): string[] {
-    const { containerId, exitMarkersByContainer, nodesById } = params;
-    const markers = exitMarkersByContainer.get(containerId) ?? [];
-    if (markers.length > 0) return markers;
+/** Every Fail inside an open container, at any depth. */
+function resolveFailSources(params: ResolveFailSourcesParams): string[] {
+    const { containerId, nodesById } = params;
+    // A Fail ends its branch without reaching an end marker, so whatever follows the container
+    // has to be ranked from it as well, or the box can stretch down past the state after it (#747).
     const sources: string[] = [];
     const visited = new Set([containerId]);
     const collectFails = (id: string): void => {
@@ -222,12 +224,18 @@ function resolveCatchSources(params: ResolveCatchSourcesParams): string[] {
 
 /** Parameters for {@link planEntryHubs}. */
 interface PlanEntryHubsParams {
+    /** The end markers and Fail states of each open container. */
+    catchSourcesByContainer: Map<string, string[]>;
     /** Ids of every open container. None of them is a dagre node. */
     containerIds: Set<string>;
     /** Every graph edge, before ranking filters them. */
     edges: GraphEdge[];
+    /** The edges from an open container to its `Next` or a catch handler. */
+    endEdges: GraphEdge[];
     /** Each open container's entry children: the targets of its visual-only child edges. */
     entryChildrenByContainer: Map<string, string[]>;
+    /** Each open container's Fail states, from {@link resolveFailSources}. */
+    failsByContainer: Map<string, string[]>;
     /** Ids of every graph node. A hub id never reuses one. */
     nodeIds: Set<string>;
 }
@@ -243,20 +251,28 @@ interface EntryHub {
 /**
  * Pick the open containers whose incoming edges should be ranked through one hub node.
  *
- * Each edge into a container is redirected onto all of its entry states, so two or more
- * sources and two or more entry states make a complete bipartite set of edges. dagre splits
- * every edge with a dummy node half a rank down (`makeSpaceForEdgeLabels`), and Brandes-Koepf
- * then aligns a column through a crossing edge's dummy, which sits `edgesep` to the side.
- * Along a chain of Parallels those offsets add up, so each Parallel grows by `edgesep` for
- * every Parallel after it (#707). One zero-size hub per container has no crossing edges.
- *
  * The hub costs one rank, because dagre needs every edge to span a whole rank: a smaller
  * `minlen` crashes it. Only this shape gets a hub, so every other graph lays out as before.
  * A back edge reaches the hub reversed, from the hub to its source (see
  * findContainerBackEdges).
  */
 function planEntryHubs(params: PlanEntryHubsParams): Map<string, EntryHub> {
-    const { containerIds, edges, entryChildrenByContainer, nodeIds } = params;
+    const {
+        catchSourcesByContainer,
+        containerIds,
+        edges,
+        endEdges,
+        entryChildrenByContainer,
+        failsByContainer,
+        nodeIds,
+    } = params;
+    // Each edge into a container is redirected onto all of its entry states, so two or more
+    // sources and two or more entry states make a complete bipartite set of edges. dagre splits
+    // every edge with a dummy node half a rank down (`makeSpaceForEdgeLabels`), and Brandes-Koepf
+    // then aligns a column through a crossing edge's dummy, which sits `edgesep` to the side.
+    // Along a chain of Parallels those offsets add up, so each Parallel grows by `edgesep` for
+    // every Parallel after it (#707). One zero-size hub per container has no crossing edges.
+
     // The same edges that reach the entry redirect in layoutWith's edge loop.
     const sourcesByContainer = new Map<string, Set<string>>();
     for (const edge of edges) {
@@ -270,6 +286,16 @@ function planEntryHubs(params: PlanEntryHubsParams): Map<string, EntryHub> {
             sources.add(edge.from);
             sourcesByContainer.set(edge.to, sources);
         }
+    }
+
+    // The links out of another container lead here too. One without a Fail inside doesn't
+    // count, so a machine without any lays out as before. Nor does a catch edge with only a
+    // few links: a hub would add a rank for nothing.
+    for (const edge of endEdges) {
+        const ends = catchSourcesByContainer.get(edge.from) ?? [];
+        if (!containerIds.has(edge.to) || !failsByContainer.get(edge.from)?.length) continue;
+        if (edge.type === 'error' && ends.length < CATCH_LANE_MIN_SOURCES) continue;
+        sourcesByContainer.set(edge.to, new Set([...(sourcesByContainer.get(edge.to) ?? []), ...ends]));
     }
 
     const takenIds = new Set(nodeIds);
@@ -288,7 +314,7 @@ function planEntryHubs(params: PlanEntryHubsParams): Map<string, EntryHub> {
 
 /** Parameters for {@link findContainerBackEdges}. */
 interface FindContainerBackEdgesParams {
-    /** The states each open container's catch edges are ranked from, from {@link resolveCatchSources}. */
+    /** The end markers and Fail states each open container's catch edges are ranked from. */
     catchSourcesByContainer: Map<string, string[]>;
     /** Ids of every open container. None of them is a dagre node. */
     containerIds: Set<string>;
@@ -585,10 +611,16 @@ export class DagreLayout {
                 .filter((node) => isOpenContainer(node))
                 .map((node) => [node.id, (node.children ?? []).filter(isMarkerId)]),
         );
+        const failsByContainer = new Map(
+            [...containerIds].map((containerId) => [containerId, resolveFailSources({ containerId, nodesById })]),
+        );
         const catchSourcesByContainer = new Map(
             [...containerIds].map((containerId) => [
                 containerId,
-                resolveCatchSources({ containerId, exitMarkersByContainer, nodesById }),
+                [
+                    ...(exitMarkersByContainer.get(containerId) ?? []),
+                    ...(failsByContainer.get(containerId) ?? []),
+                ],
             ]),
         );
         const rejoiningEdgeIds = findRejoiningCatchEdges({
@@ -610,13 +642,47 @@ export class DagreLayout {
             nodes,
             rejoiningEdgeIds,
         });
+        // A `Next` whose end marker edge is ranked reversed leads back to an earlier container,
+        // so the Fail states don't rank that container either.
+        const linkKey = (link: { from: string; to: string }): string => JSON.stringify([link.from, link.to]);
+        const reversedLinks = new Set(edges.filter((edge) => backEdgeIds.has(edge.id)).map(linkKey));
+        const nextEdges = edges.filter(
+            (edge) =>
+                edge.visualOnly &&
+                edge.from !== edge.to &&
+                containerIds.has(edge.from) &&
+                !containerChildren.get(edge.from)?.has(edge.to) &&
+                !exitMarkersByContainer
+                    .get(edge.from)
+                    ?.some((marker) => reversedLinks.has(linkKey({ from: marker, to: edge.to }))),
+        );
+        const catchEdges = edges.filter(
+            (edge) =>
+                rankRoleOf({ containerIds, edge, isMarkerId }) === 'catch' && !rejoiningEdgeIds.has(edge.id),
+        );
         const entryHubs = planEntryHubs({
+            catchSourcesByContainer,
             containerIds,
             edges,
+            endEdges: [...nextEdges, ...catchEdges],
             entryChildrenByContainer,
+            failsByContainer,
             nodeIds: new Set(nodesById.keys()),
         });
         const linkedHubIds = new Set<string>();
+        // The edges from a container's hub to its entry states, the first time one leads there.
+        const linkHub = (edge: GraphEdge): RankedEdge[] => {
+            const hub = entryHubs.get(edge.to);
+            if (!hub || linkedHubIds.has(hub.hubId)) return [];
+            linkedHubIds.add(hub.hubId);
+            return hub.entryStates.map((child) => ({
+                edge,
+                from: hub.hubId,
+                label: {},
+                name: `${hub.hubId}#entry#${child}`,
+                to: child,
+            }));
+        };
 
         // Add only non-container nodes with dimensions
         // Container nodes will get bounding boxes calculated post-layout
@@ -638,13 +704,12 @@ export class DagreLayout {
         // sensitive to edge order: a reversed hub edge pushed in place mirrors layouts that
         // are correct today, so these go after the loop.
         const reversedHubEdges: RankedEdge[] = [];
-        const containerCatchEdges: GraphEdge[] = [];
+        // Edges out of a container that are ranked from the states that end it.
+        const followEdges = [...nextEdges];
         for (const edge of edges) {
             switch (rankRoleOf({ containerIds, edge, isMarkerId })) {
-                case 'skip':
-                    break;
                 case 'catch':
-                    containerCatchEdges.push(edge);
+                case 'skip':
                     break;
                 case 'exit':
                     // The container ends its enclosing branch: rank that branch's end marker
@@ -659,6 +724,7 @@ export class DagreLayout {
                             to: edge.to,
                         });
                     }
+                    followEdges.push(edge);
                     break;
                 case 'entry': {
                     const reversed = backEdgeIds.has(edge.id);
@@ -672,18 +738,7 @@ export class DagreLayout {
                             to: reversed ? edge.from : hub.hubId,
                         };
                         (reversed ? reversedHubEdges : rankedEdges).push(hubEdge);
-                        if (!linkedHubIds.has(hub.hubId)) {
-                            linkedHubIds.add(hub.hubId);
-                            for (const child of hub.entryStates) {
-                                rankedEdges.push({
-                                    edge,
-                                    from: hub.hubId,
-                                    label: {},
-                                    name: `${hub.hubId}#entry#${child}`,
-                                    to: child,
-                                });
-                            }
-                        }
+                        rankedEdges.push(...linkHub(edge));
                         break;
                     }
                     // Rank the source above the container's entry states. Adding the literal
@@ -717,29 +772,68 @@ export class DagreLayout {
         }
         rankedEdges.push(...reversedHubEdges);
 
-        // Rank each container's catch handler below the container. Without this dagre never
-        // sees the edge, and a handler nothing else leads to lands on the first rank, where
+        // Rank whatever follows a container below everything that ends it. Its `Next`, or the
+        // end marker of the branch it closes, is already ranked from its end markers above, so
+        // only its Fail states are missing (#747). Its catch handler has neither: dagre never
+        // sees that edge, and a handler nothing else leads to lands on the first rank, where
         // an enclosing container's box stretches up to it (#744).
-        const catchEdgesById = new Map(containerCatchEdges.map((edge) => [edge.id, edge]));
-        const containerCatchLinks = selectContainerCatchLinks({
-            candidates: containerCatchEdges.flatMap((edge) => {
-                if (rejoiningEdgeIds.has(edge.id)) return [];
-                const hubId = entryHubs.get(edge.to)?.hubId;
-                const handlerIds = !containerIds.has(edge.to)
-                    ? [edge.to]
-                    : hubId !== undefined
-                      ? [hubId]
-                      : resolveEntryStates({ containerId: edge.to, containerIds, entryChildrenByContainer });
-                return (catchSourcesByContainer.get(edge.from) ?? []).flatMap((source) =>
-                    handlerIds.map((handlerId) => ({ edgeId: edge.id, from: source, to: handlerId })),
-                );
-            }),
-            nodeIds: [...layoutNodes.map((node) => node.id), ...linkedHubIds],
+        const endEdgesById = new Map([...followEdges, ...catchEdges].map((edge) => [edge.id, edge]));
+        const endEdges = [...endEdgesById.values()];
+        // Nothing in the loop above leads to these hubs, only the links picked here.
+        rankedEdges.push(...endEdges.flatMap(linkHub));
+        const candidates: ContainerEndLink[] = [];
+        // Many Fail states times many handlers is quadratic, so there they meet at one hub
+        // below the container's contents first. Without a Fail the layout stays as it was.
+        const exitHubs = new Map<string, string>();
+        for (const [containerId, sources] of catchSourcesByContainer) {
+            if (sources.length < CATCH_LANE_MIN_SOURCES || !failsByContainer.get(containerId)?.length) continue;
+            const leaving = endEdges.filter((edge) => edge.from === containerId);
+            if (leaving.length < CATCH_LANE_MIN_SOURCES) continue;
+            let hubId = `${containerId}#exit-hub`;
+            while (nodesById.has(hubId)) hubId += '#';
+            exitHubs.set(containerId, hubId);
+            endEdgesById.set(hubId, leaving[0]);
+            for (const from of sources) {
+                candidates.push({ edgeId: hubId, from, fromFail: !isMarkerId(from), leadsOn: true, to: hubId });
+            }
+        }
+        for (const edge of endEdges) {
+            const hubId = entryHubs.get(edge.to)?.hubId;
+            const targetIds = !containerIds.has(edge.to)
+                ? [edge.to]
+                : hubId !== undefined
+                  ? [hubId]
+                  : resolveEntryStates({ containerId: edge.to, containerIds, entryChildrenByContainer });
+            // A `Next` or end marker is ranked from the container's end markers already.
+            const leadsOn = edge.type !== 'error';
+            const exitHub = exitHubs.get(edge.from);
+            const sources = exitHub ? [exitHub] : (leadsOn ? failsByContainer : catchSourcesByContainer).get(edge.from);
+            for (const from of sources ?? []) {
+                for (const to of targetIds) {
+                    candidates.push({ edgeId: edge.id, from, fromFail: !isMarkerId(from), leadsOn, to });
+                }
+            }
+        }
+        const containerEndLinks = selectContainerEndLinks({
+            candidates,
+            // Each hub stands where its container does, so a search for loops enters the
+            // container through it. Without a Fail the hubs stay last, as before.
+            nodeIds: [...failsByContainer.values()].some((fails) => fails.length > 0)
+                ? [
+                      ...nodes.flatMap((node) =>
+                          containerIds.has(node.id) ? (entryHubs.get(node.id)?.hubId ?? []) : node.id,
+                      ),
+                      ...exitHubs.values(),
+                  ]
+                : [...layoutNodes.map((node) => node.id), ...linkedHubIds],
             rankedEdges,
         });
-        for (const { edgeId, from, to } of containerCatchLinks) {
-            const edge = catchEdgesById.get(edgeId);
-            if (edge) rankedEdges.push({ edge, from, label: {}, name: `${edgeId}#catch#${from}#${to}`, to });
+        for (const hubId of exitHubs.values()) linkedHubIds.add(hubId);
+        for (const { edgeId, from, fromFail, to } of containerEndLinks) {
+            const edge = endEdgesById.get(edgeId);
+            if (!edge) continue;
+            const label = fromFail ? { weight: FAIL_LINK_WEIGHT } : {};
+            rankedEdges.push({ edge, from, label, name: `${edgeId}#end#${from}#${to}`, to });
         }
 
         // A catch handler that many states share would otherwise make dagre insert a

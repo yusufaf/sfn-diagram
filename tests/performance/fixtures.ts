@@ -135,6 +135,36 @@ export function buildSideContainerCatchChain(params: BuildSideContainerCatchChai
     return { StartAt: 'Check0', States: states };
 }
 
+interface BuildFailingCheckChainParams {
+    /** Number of Choice states in the Map, each with one Fail beside it */
+    length: number;
+}
+
+/**
+ * Build a Map whose processor is a chain of Choice states that each reject into their own
+ * Fail, followed by one state - the "validate every field" pattern. The state after the
+ * Map has to rank below every Fail, however early it is.
+ */
+export function buildFailingCheckChain(params: BuildFailingCheckChainParams): AslDefinition {
+    const { length } = params;
+    const states: Record<string, AslState> = { Accepted: { Type: 'Pass', End: true } };
+    for (let index = 0; index < length; index++) {
+        states[`Check${index}`] = {
+            Type: 'Choice',
+            Choices: [{ Variable: '$.invalid', BooleanEquals: true, Next: `Reject${index}` }],
+            Default: index < length - 1 ? `Check${index + 1}` : 'Accepted',
+        };
+        states[`Reject${index}`] = { Type: 'Fail' };
+    }
+    return {
+        StartAt: 'Validate',
+        States: {
+            Validate: { Type: 'Map', ItemProcessor: { StartAt: 'Check0', States: states }, Next: 'Done' },
+            Done: { Type: 'Succeed' },
+        },
+    };
+}
+
 interface BuildChoiceFanInChainParams {
     /** Number of Choice states in the chain */
     length: number;

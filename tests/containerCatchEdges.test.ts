@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { findRejoiningCatchEdges, selectContainerCatchLinks } from '../src/layout/containerCatchEdges';
+import { findRejoiningCatchEdges, selectContainerEndLinks } from '../src/layout/containerCatchEdges';
 import type { GraphEdge } from '../src/types';
 
-describe('selectContainerCatchLinks', () => {
+describe('selectContainerEndLinks', () => {
     it('keeps only the last of a chain of containers that share a handler', () => {
         const last = { edgeId: 'c', from: 'EndC', to: 'Failed' };
         expect(
-            selectContainerCatchLinks({
+            selectContainerEndLinks({
                 candidates: [
                     { edgeId: 'a', from: 'EndA', to: 'Failed' },
                     { edgeId: 'b', from: 'EndB', to: 'Failed' },
@@ -27,7 +27,7 @@ describe('selectContainerCatchLinks', () => {
             { edgeId: 'b', from: 'EndB', to: 'Failed' },
         ];
         expect(
-            selectContainerCatchLinks({
+            selectContainerEndLinks({
                 candidates,
                 nodeIds: ['Start', 'EndA', 'EndB', 'Failed'],
                 rankedEdges: [
@@ -41,7 +41,7 @@ describe('selectContainerCatchLinks', () => {
     it('keeps a link whose handler leads back to the container', () => {
         const link = { edgeId: 'a', from: 'End', to: 'Fix' };
         expect(
-            selectContainerCatchLinks({
+            selectContainerEndLinks({
                 candidates: [link],
                 nodeIds: ['Start', 'Fix', 'Work', 'End'],
                 rankedEdges: [
@@ -55,7 +55,7 @@ describe('selectContainerCatchLinks', () => {
 
     it('drops every link of a catch edge when one of them closes a loop', () => {
         expect(
-            selectContainerCatchLinks({
+            selectContainerEndLinks({
                 candidates: [
                     { edgeId: 'a', from: 'End', to: 'Left' },
                     { edgeId: 'a', from: 'End', to: 'Right' },
@@ -71,7 +71,7 @@ describe('selectContainerCatchLinks', () => {
     });
 });
 
-describe('selectContainerCatchLinks with a widely shared handler', () => {
+describe('selectContainerEndLinks with a widely shared handler', () => {
     const lanes = [1, 2, 3, 4];
     const flow = [
         { from: 'Fork1', to: 'Fork2' },
@@ -84,20 +84,20 @@ describe('selectContainerCatchLinks with a widely shared handler', () => {
 
     it('ranks it below the deepest container only', () => {
         expect(
-            selectContainerCatchLinks({ candidates: lanes.map(linkOf), nodeIds, rankedEdges: flow }),
+            selectContainerEndLinks({ candidates: lanes.map(linkOf), nodeIds, rankedEdges: flow }),
         ).toEqual([linkOf(4)]);
     });
 
     it('ranks it below every container when there are few', () => {
         const candidates = lanes.slice(1).map(linkOf);
-        expect(selectContainerCatchLinks({ candidates, nodeIds, rankedEdges: flow })).toEqual(candidates);
+        expect(selectContainerEndLinks({ candidates, nodeIds, rankedEdges: flow })).toEqual(candidates);
     });
 
     it('does not count a path through the link of a container that is not the deepest', () => {
         // EndA leads to H only through EndX -> H1, which the deeper D1 replaces.
         const kept = { edgeId: 'a', from: 'EndA', to: 'H' };
         expect(
-            selectContainerCatchLinks({
+            selectContainerEndLinks({
                 candidates: [
                     kept,
                     { edgeId: 'x', from: 'EndX', to: 'H1' },
@@ -119,7 +119,7 @@ describe('selectContainerCatchLinks with a widely shared handler', () => {
         // Right -> Failed must not make EndB's link look redundant through it.
         const kept = { edgeId: 'b', from: 'EndA', to: 'Failed' };
         expect(
-            selectContainerCatchLinks({
+            selectContainerEndLinks({
                 candidates: [
                     { edgeId: 'loop', from: 'EndA', to: 'Left' },
                     { edgeId: 'loop', from: 'EndA', to: 'Right' },
@@ -134,6 +134,93 @@ describe('selectContainerCatchLinks with a widely shared handler', () => {
                 ],
             }),
         ).toEqual([kept]);
+    });
+});
+
+describe('selectContainerEndLinks with many Fail states', () => {
+    const nodeIds = ['Check0', 'Check1', 'Check2', 'Check3', 'Fail0', 'Fail1', 'Fail2', 'Fail3', 'Next'];
+    const linksOf = (count: number) =>
+        Array.from({ length: count }, (_, index) => ({
+            edgeId: 'next',
+            from: `Fail${index}`,
+            fromFail: true,
+            leadsOn: true,
+            to: 'Next',
+        }));
+    const rankedEdges = [0, 1, 2, 3].flatMap((index) => [
+        { from: `Check${index}`, to: `Fail${index}` },
+        ...(index < 3 ? [{ from: `Check${index}`, to: `Check${index + 1}` }] : []),
+    ]);
+
+    it('ranks what follows the container below the deepest only', () => {
+        expect(selectContainerEndLinks({ candidates: linksOf(4), nodeIds, rankedEdges })).toEqual([linksOf(4)[3]]);
+    });
+
+    it('leaves every Fail out when the way past it is longer', () => {
+        expect(
+            selectContainerEndLinks({
+                candidates: linksOf(4),
+                nodeIds: [...nodeIds, 'Save', 'End'],
+                rankedEdges: [
+                    ...rankedEdges,
+                    { from: 'Check3', to: 'Save' },
+                    { from: 'Save', to: 'End' },
+                    { from: 'End', to: 'Next' },
+                ],
+            }),
+        ).toEqual([]);
+    });
+
+    it('keeps the link of a Fail that a branch without the deepest one leads to as well', () => {
+        // Nothing holds Other at the top, so dagre can place Fail0 below Fail3.
+        expect(
+            selectContainerEndLinks({
+                candidates: linksOf(4),
+                nodeIds: ['Other', ...nodeIds],
+                rankedEdges: [...rankedEdges, { from: 'Other', to: 'Fail0' }],
+            }),
+        ).toEqual([linksOf(4)[0], linksOf(4)[3]]);
+    });
+
+    it('ranks it below every Fail when there are few', () => {
+        expect(selectContainerEndLinks({ candidates: linksOf(3), nodeIds, rankedEdges })).toEqual(linksOf(3));
+    });
+
+    it('drops the catch edge, not the Next, when the next container retries this one', () => {
+        // The search reaches Check through the catch edge first, so Reject -> Save looks like
+        // the link that closes the loop.
+        const next = { edgeId: 'next', from: 'Reject', fromFail: true, leadsOn: true, to: 'Save' };
+        expect(
+            selectContainerEndLinks({
+                candidates: [
+                    next,
+                    { edgeId: 'retry', from: 'EndSave', to: 'Check' },
+                    { edgeId: 'retry', from: 'EndSave', to: 'Work' },
+                ],
+                nodeIds: ['Work', 'EndWork', 'Check', 'Reject', 'Save', 'EndSave'],
+                rankedEdges: [
+                    { from: 'Work', to: 'EndWork' },
+                    { from: 'Check', to: 'Reject' },
+                    { from: 'EndWork', to: 'Save' },
+                    { from: 'Save', to: 'EndSave' },
+                ],
+            }),
+        ).toEqual([next]);
+    });
+
+    it('drops the Next when it is what leads back, not the catch edge', () => {
+        // Work catches into Fix, and Fix leads back to Work.
+        const handler = { edgeId: 'catch', from: 'EndWork', to: 'Check' };
+        expect(
+            selectContainerEndLinks({
+                candidates: [{ edgeId: 'back', from: 'Reject', fromFail: true, leadsOn: true, to: 'Work' }, handler],
+                nodeIds: ['Work', 'EndWork', 'Check', 'Reject'],
+                rankedEdges: [
+                    { from: 'Work', to: 'EndWork' },
+                    { from: 'Check', to: 'Reject' },
+                ],
+            }),
+        ).toEqual([handler]);
     });
 });
 
