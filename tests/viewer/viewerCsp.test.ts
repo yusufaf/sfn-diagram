@@ -33,7 +33,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await browser?.close();
-});
+}, 60_000);
 
 describe('interactive viewer under a strict CSP', () => {
     it('reports zero policy violations and zero script errors, and the controller attaches', async () => {

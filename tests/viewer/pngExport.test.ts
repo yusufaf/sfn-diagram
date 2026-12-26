@@ -63,7 +63,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await browser?.close();
-});
+}, 60_000);
 
 /** Route requests to the icon CDN: a red icon with CORS, a failure, or no answer at all. */
 async function interceptIcons(target: Page, mode: IconMode): Promise<void> {
