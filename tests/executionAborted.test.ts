@@ -194,6 +194,60 @@ describe('aborted states', () => {
         expect(entryFor('Slow', 1).error).toBe('Flaky');
         expect(entryFor('Slow', 2).error).toBeUndefined();
         expect(overlay.states.Slow.error).toBe('Flaky');
+        // The attempt in flight counts, so the state agrees with its timeline entries.
+        expect(overlay.states.Slow.attempts).toBe(2);
+        expect(overlay.states.Doomed.attempts).toBe(1);
+    });
+
+    it('counts a sibling waiting out a Retry backoff by its failed attempts only', () => {
+        const events = [
+            event(1, 0, 'ExecutionStarted'),
+            entered(2, 1, 'ParallelStateEntered', 'P'),
+            event(3, 2, 'ParallelStateStarted'),
+            entered(4, 3, 'TaskStateEntered', 'Slow'),
+            event(5, 4, 'TaskScheduled'),
+            taskFailed(6, 5, 'Flaky'),
+            entered(7, 3, 'TaskStateEntered', 'Doomed'),
+            taskFailed(8, 7, 'Boom'),
+            event(9, 8, 'ParallelStateFailed'),
+            event(10, 9, 'ExecutionFailed'),
+        ];
+
+        expect(parseExecutionHistory({ events }).states.Slow.attempts).toBe(1);
+    });
+
+    /** A Task that failed once and is running its first Retry. */
+    const midRetry = [
+        event(1, 0, 'ExecutionStarted'),
+        entered(2, 1, 'TaskStateEntered', 'T'),
+        event(3, 2, 'TaskScheduled'),
+        taskFailed(4, 3, 'Flaky'),
+        event(5, 4, 'TaskScheduled'),
+    ];
+
+    it('counts the attempt in flight when the execution stops or is still running', () => {
+        const stopped = [...midRetry, event(6, 5, 'ExecutionAborted')];
+
+        expect(parseExecutionHistory({ events: midRetry }).states.T).toMatchObject({ attempts: 2, status: 'running' });
+        expect(parseExecutionHistory({ events: stopped }).states.T).toMatchObject({ attempts: 2, status: 'aborted' });
+    });
+
+    it('numbers the attempt after a redrive behind one that was aborted mid-Retry', () => {
+        const events = [
+            ...midRetry,
+            event(6, 5, 'ExecutionAborted'),
+            event(7, 6, 'ExecutionRedriven'),
+            event(8, 5, 'TaskScheduled'),
+            exited(9, 8, 'TaskStateExited', 'T'),
+            event(10, 9, 'ExecutionSucceeded'),
+        ];
+
+        expect(summarizeEntries(buildExecutionTimeline({ events }))).toEqual([
+            'T#1 failed',
+            'T#2 aborted',
+            'T#3 succeeded',
+        ]);
+        expect(parseExecutionHistory({ events }).states.T).toMatchObject({ attempts: 3, status: 'succeeded' });
     });
 
     it('keeps a failed inner container open when its abort lands after the outer failure', () => {

@@ -79113,7 +79113,7 @@ function walkExecutionHistory(params) {
     const result = ensure2(frame.name);
     result.attempts -= frame.retiredAttempts ?? 0;
     withdrawOutcome(frame.name, frame.retiredStatus ?? "failed");
-    frame.failures = Math.max(frame.failures, 1);
+    frame.failures = frame.retiredAttempts ?? 1;
     frame.lastOutcome = void 0;
     frame.failureClosed = false;
     frame.failureCounted = false;
@@ -79183,11 +79183,12 @@ function walkExecutionHistory(params) {
     stampChildCount(frame, entry);
     frame.openEntryIndex = void 0;
   };
+  const attemptsMade = (frame) => Math.max(frame.failures + (frame.openEntryIndex === void 0 ? 0 : 1), 1);
   const closeUnfinished = (frame, ms, status, fallbackError, cause) => {
     const result = ensure2(frame.name);
     contribute(frame.name, status);
-    result.attempts += Math.max(frame.failures, 1);
-    frame.retiredAttempts = Math.max(frame.failures, 1);
+    frame.retiredAttempts = attemptsMade(frame);
+    result.attempts += frame.retiredAttempts;
     frame.retiredMs = ms;
     frame.retiredStatus = status;
     if (frame.enteredEventId !== void 0) retired.add(frame);
@@ -79382,7 +79383,7 @@ function walkExecutionHistory(params) {
   for (const frame of openStack) {
     const result = ensure2(frame.name);
     contribute(frame.name, "running");
-    result.attempts += Math.max(frame.failures, 1);
+    result.attempts += attemptsMade(frame);
     if (frame.openEntryIndex !== void 0) stampChildCount(frame, entries[frame.openEntryIndex]);
   }
   return {
