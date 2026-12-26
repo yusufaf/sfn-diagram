@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.5](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.3.4...sfn-diagram-v2.3.5) (2026-12-26)
+
+
+### Bug Fixes
+
+* **deps:** patch cross-spawn, glob and minimatch advisories ([#750](https://github.com/yusufaf/sfn-diagram/issues/750)) ([83c928c](https://github.com/yusufaf/sfn-diagram/commit/83c928c79e4241eba47be9fd1e699157488cb17b))
+* **layout:** rank what follows a container after its Fail states ([#755](https://github.com/yusufaf/sfn-diagram/issues/755)) ([4bb1806](https://github.com/yusufaf/sfn-diagram/commit/4bb180623ed9ae4717e2ae270ad1986a95769413))
+
 ## [2.3.4](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.3.3...sfn-diagram-v2.3.4) (2026-12-22)
 
 
