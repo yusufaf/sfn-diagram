@@ -137,6 +137,30 @@ describe('resolvePngFontOptions', () => {
         expect(result.sansSerifFamily).toBe('Liberation Sans');
     });
 
+    it.each([
+        ['Fedora', 'Liberation Sans', '/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf'],
+        ['Fedora', 'DejaVu Sans', '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf'],
+        ['Fedora', 'Noto Sans', '/usr/share/fonts/google-noto/NotoSans-Regular.ttf'],
+        ['Arch', 'DejaVu Sans', '/usr/share/fonts/TTF/DejaVuSans.ttf'],
+        ['Arch', 'Noto Sans', '/usr/share/fonts/noto/NotoSans-Regular.ttf'],
+    ])("probes %s's %s path on linux", (_distribution, family, fontPath) => {
+        const result = resolvePngFontOptions({
+            platform: 'linux',
+            dirExists: () => false,
+            isFile: (path) => path === fontPath,
+        });
+
+        expect(result.fontFiles).toEqual([fontPath]);
+        expect(result.loadSystemFonts).toBe(false);
+        expect(result.sansSerifFamily).toBe(family);
+    });
+
+    it('prefers Liberation Sans on a host that has every probed font', () => {
+        const result = resolvePngFontOptions({ platform: 'linux', dirExists: () => false, isFile: () => true });
+
+        expect(result.sansSerifFamily).toBe('Liberation Sans');
+    });
+
     it('probes for Arial on win32', () => {
         const result = resolvePngFontOptions({
             platform: 'win32',

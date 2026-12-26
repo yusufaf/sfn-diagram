@@ -24,8 +24,19 @@ const FONT_PROBES: Partial<Record<NodeJS.Platform, FontProbe[]>> = {
         },
         // Alpine's font-liberation, which the Docker image installs (#555).
         { family: 'Liberation Sans', path: '/usr/share/fonts/liberation/LiberationSans-Regular.ttf' },
+        // Fedora and its relatives keep each family in a directory of its own (#623).
+        {
+            family: 'Liberation Sans',
+            path: '/usr/share/fonts/liberation-sans-fonts/LiberationSans-Regular.ttf',
+        },
         { family: 'DejaVu Sans', path: '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf' },
+        // Fedora, then Arch.
+        { family: 'DejaVu Sans', path: '/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf' },
+        { family: 'DejaVu Sans', path: '/usr/share/fonts/TTF/DejaVuSans.ttf' },
         { family: 'Noto Sans', path: '/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf' },
+        // Fedora, then Arch.
+        { family: 'Noto Sans', path: '/usr/share/fonts/google-noto/NotoSans-Regular.ttf' },
+        { family: 'Noto Sans', path: '/usr/share/fonts/noto/NotoSans-Regular.ttf' },
     ],
     win32: [{ family: 'Arial', path: `${process.env.WINDIR ?? 'C:\\Windows'}\\Fonts\\arial.ttf` }],
 };
