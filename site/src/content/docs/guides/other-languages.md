@@ -40,7 +40,7 @@ links the list of core releases):
 
 ```bash
 curl -fsSL -o sfn-diagram \
-  https://github.com/yusufaf/sfn-diagram/releases/download/sfn-diagram-v2.3.4/sfn-diagram-linux-x64  # x-release-please-version
+  https://github.com/yusufaf/sfn-diagram/releases/download/sfn-diagram-v2.3.5/sfn-diagram-linux-x64  # x-release-please-version
 chmod +x sfn-diagram
 ./sfn-diagram --version
 ```
