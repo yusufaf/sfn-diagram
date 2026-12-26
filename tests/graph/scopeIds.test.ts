@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildIdResolver } from '../../src/graph/scopeIds';
-import type { AslDefinition } from '../../src/types';
+import { generateSvg } from '../../src/index';
+import type { AslDefinition, AslState } from '../../src/types';
 import { replaceXmlForbiddenChars } from '../../src/utils/xmlChars';
 
 /** A Parallel named `Fanout` whose branches are the given `States` blocks. */
@@ -218,6 +219,64 @@ describe('buildIdResolver', () => {
         // Both names sanitize to the same string, so the second takes a discriminator.
         expect(new Set(ids).size).toBe(2);
         expect(resolver.idsForName(formFeed)).toEqual([ids[1]]);
+    });
+
+    describe('a state named like the marker of a container assigned after it (#516)', () => {
+        const pass: AslState = { End: true, Type: 'Pass' };
+        const parallel = (child: string, rest: Partial<AslState> = { End: true }): AslState =>
+            ({ Branches: [{ StartAt: child, States: { [child]: pass } }], Type: 'Parallel', ...rest }) as AslState;
+        const map = (child: string, rest: Partial<AslState> = { End: true }): AslState =>
+            ({ ItemProcessor: { StartAt: child, States: { [child]: pass } }, Type: 'Map', ...rest }) as AslState;
+        const reader = { ItemReader: { Resource: 'arn:aws:states:::s3:getObject' } };
+        const writer = { ResultWriter: { Resource: 'arn:aws:states:::s3:putObject' } };
+
+        const definitions: Array<[string, AslDefinition]> = [
+            ['a Parallel branch end', { StartAt: 'P__branch0__end', States: { P__branch0__end: parallel('X', { Next: 'P' }), P: parallel('Y') } }],
+            ['a Map iterator end', { StartAt: 'M__iterator__end', States: { M__iterator__end: map('X', { Next: 'M' }), M: map('Y') } }],
+            ['an ItemReader', { StartAt: 'M__itemreader', States: { M__itemreader: map('X', { Next: 'M' }), M: map('Y', { End: true, ...reader } as Partial<AslState>) } }],
+            ['a ResultWriter', { StartAt: 'M__resultwriter', States: { M__resultwriter: map('X', { Next: 'M' }), M: map('Y', { End: true, ...writer } as Partial<AslState>) } }],
+            [
+                'a container in a sibling scope',
+                {
+                    StartAt: 'Root',
+                    States: {
+                        Root: {
+                            Branches: [
+                                { StartAt: 'P__branch0__end', States: { P__branch0__end: pass } },
+                                { StartAt: 'P', States: { P: parallel('Y') } },
+                            ],
+                            End: true,
+                            Type: 'Parallel',
+                        } as AslState,
+                    },
+                },
+            ],
+            [
+                'a container one level further in',
+                {
+                    StartAt: 'P__branch0__end',
+                    States: {
+                        P__branch0__end: { Next: 'Root', Type: 'Pass' },
+                        Root: { Branches: [{ StartAt: 'P', States: { P: parallel('Y') } }], End: true, Type: 'Parallel' } as AslState,
+                    },
+                },
+            ],
+        ];
+
+        it.each(definitions)('gives every node its own id: %s', (_name, definition) => {
+            const { svg } = generateSvg({ aslDefinition: definition });
+            const ids = [...svg.matchAll(/data-state-id="([^"]*)"/g)].map((match) => match[1]);
+
+            expect(ids.length).toBeGreaterThan(3);
+            expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
+        });
+
+        it('moves the state with the odd name aside, not the container', () => {
+            const resolver = buildIdResolver({ definition: definitions[0][1] });
+
+            expect(resolver.resolve('', 'P')).toBe('P');
+            expect(resolver.resolve('', 'P__branch0__end')).toBe('P__branch0__end__2');
+        });
     });
 
     it('lets a name that needed no sanitizing keep its id when a sanitized one lands on it', () => {

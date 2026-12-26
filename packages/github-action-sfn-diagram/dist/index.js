@@ -77037,14 +77037,20 @@ function buildIdResolver(params) {
     definition,
     scope: ""
   }];
+  const candidateId = (scope, name) => {
+    const safeName = replaceXmlForbiddenChars(name);
+    return (scopesByName.get(safeName)?.size ?? 1) > 1 && scope !== "" ? `${scope}${SCOPE_SEPARATOR}${safeName}` : safeName;
+  };
   while (frontier.length > 0) {
     const next = [];
+    const levelMarkers = /* @__PURE__ */ new Set();
+    for (const { definition: scopeDefinition, scope } of frontier) for (const name of Object.keys(scopeDefinition.States)) for (const marker of reservedIdsFor(candidateId(scope, name), scopeDefinition, name)) levelMarkers.add(marker);
     for (const frame of frontier) {
       const assign = (name) => {
-        const safeName = replaceXmlForbiddenChars(name);
-        const candidate = (scopesByName.get(safeName)?.size ?? 1) > 1 && frame.scope !== "" ? `${frame.scope}${SCOPE_SEPARATOR}${safeName}` : safeName;
+        const candidate = candidateId(frame.scope, name);
+        const isFree = (id2) => !taken.has(id2) && !levelMarkers.has(id2) && !reservedIdsFor(id2, frame.definition, name).some((marker) => taken.has(marker));
         let id = candidate;
-        for (let suffix = 2; taken.has(id); suffix++) id = `${candidate}${SCOPE_SEPARATOR}${suffix}`;
+        for (let suffix = 2; !isFree(id); suffix++) id = `${candidate}${SCOPE_SEPARATOR}${suffix}`;
         assigned.set(assignmentKey(frame.scope, name), id);
         idsByName.set(name, [...idsByName.get(name) ?? [], id]);
         taken.add(id);
