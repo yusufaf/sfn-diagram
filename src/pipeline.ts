@@ -27,6 +27,11 @@ export interface BuildDiagramGraphParams {
     definition: AslDefinition;
     /** Merged options; the parser reads styling options, `catchHandling` prunes error branches. */
     options: MergedDiagramOptions;
+    /**
+     * The states a diff removed, each with the id of the container it sat in, if any.
+     * They stay visible when catch branches are hidden.
+     */
+    removedContainerIds?: ReadonlyMap<string, string | undefined>;
 }
 
 /** A parsed definition, ready to be rendered as many times as needed. */
@@ -74,7 +79,7 @@ export interface RenderSvgGraphParams {
  * ```
  */
 export function buildDiagramGraph(params: BuildDiagramGraphParams): DiagramGraph {
-    const { definition, options } = params;
+    const { definition, options, removedContainerIds } = params;
     const parsed = parseAsl({ definition, options });
 
     // Apply catch handling (drops error branches when mode is 'hide')
@@ -82,6 +87,7 @@ export function buildDiagramGraph(params: BuildDiagramGraphParams): DiagramGraph
         edges: parsed.edges,
         mode: options.catchHandling,
         nodes: parsed.nodes,
+        removedContainerIds,
         startStateId: parsed.startId,
     });
 
