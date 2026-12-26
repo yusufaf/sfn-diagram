@@ -317,6 +317,78 @@ describe('lintAsl', () => {
         expect(diagnostics[1]).toMatchObject({ path: '/States/W/Catch', severity: 'error' });
     });
 
+    describe('invalid-retry-field and invalid-catch-field', () => {
+        const lintEntry = (field: 'Catch' | 'Retry', entry: unknown): LintDiagnostic[] =>
+            lintAsl({
+                definition: {
+                    StartAt: 'T',
+                    States: {
+                        T: { End: true, Resource: 'arn:t', Type: 'Task', [field]: [{ ErrorEquals: ['First'], Next: 'H' }, entry] },
+                        H: { End: true, Type: 'Pass' },
+                    },
+                } as unknown as AslDefinition,
+                // `H` is only reachable through Catch.
+            }).filter((diagnostic) => diagnostic.code !== 'unreachable-state');
+        const errorEquals = ['States.ALL'];
+
+        it.each<[string, unknown, string]>([
+            ['a bare string ErrorEquals', { ErrorEquals: 'States.ALL' }, '/ErrorEquals'],
+            ['a missing ErrorEquals', {}, ''],
+            ['an empty ErrorEquals', { ErrorEquals: [] }, '/ErrorEquals'],
+            ['an error name that is not a string', { ErrorEquals: ['A', 7] }, '/ErrorEquals/1'],
+            ['an object as an error name', { ErrorEquals: [{}] }, '/ErrorEquals/0'],
+            ['an empty error name', { ErrorEquals: [''] }, '/ErrorEquals/0'],
+            ['an array as the entry', [['States.ALL']], ''],
+        ])('warns about %s in Retry and Catch', (_name, entry, path) => {
+            const withNext = Array.isArray(entry) ? entry : { ...(entry as object), Next: 'H' };
+
+            expect(lintEntry('Retry', entry)).toMatchObject([
+                { code: 'invalid-retry-field', path: `/States/T/Retry/1${path}`, severity: 'warning' },
+            ]);
+            expect(lintEntry('Catch', withNext).filter(({ code }) => code !== 'missing-transition')).toMatchObject([
+                { code: 'invalid-catch-field', path: `/States/T/Catch/1${path}`, severity: 'warning' },
+            ]);
+        });
+
+        it.each(['BackoffRate', 'IntervalSeconds', 'MaxAttempts', 'MaxDelaySeconds'])('warns about a mistyped %s', (field) => {
+            for (const value of ['', { Ref: 'Attempts' }, null, true, [3]]) {
+                expect(lintEntry('Retry', { ErrorEquals: errorEquals, [field]: value }), JSON.stringify(value)).toEqual([
+                    {
+                        code: 'invalid-retry-field',
+                        message: `State "T": Retry[1].${field} must be a number`,
+                        path: `/States/T/Retry/1/${field}`,
+                        severity: 'warning',
+                    },
+                ]);
+            }
+            for (const value of [0, 2.5, '5', '${Attempts}']) {
+                expect(lintEntry('Retry', { ErrorEquals: errorEquals, [field]: value })).toEqual([]);
+            }
+        });
+
+        it('warns about an unknown JitterStrategy', () => {
+            for (const value of ['full', 'EQUAL', '', 1, null]) {
+                expect(lintEntry('Retry', { ErrorEquals: errorEquals, JitterStrategy: value }), String(value)).toMatchObject([
+                    { code: 'invalid-retry-field', path: '/States/T/Retry/1/JitterStrategy' },
+                ]);
+            }
+            for (const value of ['FULL', 'NONE', '${Jitter}']) {
+                expect(lintEntry('Retry', { ErrorEquals: errorEquals, JitterStrategy: value })).toEqual([]);
+            }
+        });
+
+        it('leaves a state type that cannot retry to unsupported-retry-catch', () => {
+            const diagnostics = lintAsl({
+                definition: {
+                    StartAt: 'P',
+                    States: { P: { End: true, Retry: [{ ErrorEquals: 'States.ALL' }], Type: 'Pass' } },
+                } as unknown as AslDefinition,
+            });
+
+            expect(codes(diagnostics)).toEqual(['unsupported-retry-catch']);
+        });
+    });
+
     describe('query-language-mismatch', () => {
         it('flags JSONPath-only fields in a JSONata state, by declared mode', () => {
             const diagnostics = lintAsl({

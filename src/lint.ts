@@ -24,6 +24,9 @@ const FAIL_EXCLUSIVE_FIELDS = [
     ['Cause', 'CausePath'],
 ] as const;
 
+/** Retry fields that hold a number; a substituted template may deliver it as a string. */
+const RETRY_NUMBER_FIELDS = ['BackoffRate', 'IntervalSeconds', 'MaxAttempts', 'MaxDelaySeconds'] as const;
+
 /** Step Functions' limit on a state name, in Unicode code points. */
 const MAX_STATE_NAME_LENGTH = 80;
 
@@ -80,6 +83,74 @@ function transitionTargets(state: Record<string, unknown>): string[] {
     return targets;
 }
 
+const isNonEmptyString = (value: unknown): value is string => typeof value === 'string' && value !== '';
+
+/** Parameters for {@link findRetryCatchFaults}. */
+interface FindRetryCatchFaultsParams {
+    /** The `Retry` or `Catch` array of one state. */
+    entries: unknown[];
+    /** Which of the two it is. */
+    field: 'Catch' | 'Retry';
+}
+
+/** A mistyped field in one `Retry` or `Catch` entry. */
+interface RetryCatchFault {
+    /** Pointer of the fault, relative to the state. */
+    path: string;
+    /** What is wrong, starting with the entry, as in `Retry[0].MaxAttempts must be …`. */
+    text: string;
+}
+
+/**
+ * Mistyped fields that Step Functions rejects but that still render, because the label
+ * falls back to a default. An entry that is not an object at all is an `invalid-field`.
+ */
+function findRetryCatchFaults(params: FindRetryCatchFaultsParams): RetryCatchFault[] {
+    const { entries, field } = params;
+    const faults: RetryCatchFault[] = [];
+
+    for (const [index, entry] of entries.entries()) {
+        if (!entry || typeof entry !== 'object') continue;
+        const path = `/${field}/${index}`;
+        const label = `${field}[${index}]`;
+        if (Array.isArray(entry)) {
+            faults.push({ path, text: `${label} must be an object, not an array` });
+            continue;
+        }
+
+        const { ErrorEquals: errorEquals, ...rest } = entry as Record<string, unknown>;
+        if (!Array.isArray(errorEquals) || errorEquals.length === 0) {
+            faults.push({
+                path: errorEquals === undefined ? path : `${path}/ErrorEquals`,
+                text: `${label}.ErrorEquals must be a non-empty array of error names`,
+            });
+        } else {
+            for (const [nameIndex, name] of errorEquals.entries()) {
+                if (isNonEmptyString(name)) continue;
+                faults.push({
+                    path: `${path}/ErrorEquals/${nameIndex}`,
+                    text: `${label}.ErrorEquals[${nameIndex}] must be a non-empty string`,
+                });
+            }
+        }
+        if (field === 'Catch') continue;
+
+        for (const numberField of RETRY_NUMBER_FIELDS) {
+            const value = rest[numberField];
+            if (value === undefined || typeof value === 'number' || isNonEmptyString(value)) continue;
+            faults.push({ path: `${path}/${numberField}`, text: `${label}.${numberField} must be a number` });
+        }
+        const jitter = rest.JitterStrategy;
+        // `${…}` is a template placeholder, filled in before Step Functions sees it.
+        const isPlaceholder = typeof jitter === 'string' && jitter.includes('${');
+        if (jitter !== undefined && jitter !== 'FULL' && jitter !== 'NONE' && !isPlaceholder) {
+            faults.push({ path: `${path}/JitterStrategy`, text: `${label}.JitterStrategy must be "FULL" or "NONE"` });
+        }
+    }
+
+    return faults;
+}
+
 /** Lint-only rules that look at one state. */
 function lintState(context: StateContext, diagnostics: LintDiagnostic[]): void {
     const { machineQueryLanguage, pointer, scope, state, stateName } = context;
@@ -125,6 +196,15 @@ function lintState(context: StateContext, diagnostics: LintDiagnostic[]): void {
                 path: `${pointer}/${field}`,
                 severity: 'error',
             });
+        } else if (Array.isArray(state[field])) {
+            for (const { path, text } of findRetryCatchFaults({ entries: state[field], field })) {
+                push({
+                    code: field === 'Retry' ? 'invalid-retry-field' : 'invalid-catch-field',
+                    message: `State "${stateName}": ${text}`,
+                    path: `${pointer}${path}`,
+                    severity: 'warning',
+                });
+            }
         }
     }
 
@@ -278,6 +358,8 @@ function lintScope(context: ScopeContext, diagnostics: LintDiagnostic[]): void {
  * | `fail-conflicting-fields` | error | a Fail sets both `Error` and `ErrorPath`, or both `Cause` and `CausePath` |
  * | `state-name-too-long` | error | a state name is longer than 80 characters (counted in Unicode code points) |
  * | `unsupported-retry-catch` | error | `Retry` / `Catch` on a Pass, Wait, Choice, Succeed or Fail state |
+ * | `invalid-retry-field` | warning | a `Retry[]` entry is an array, or its `ErrorEquals`, `MaxAttempts`, `IntervalSeconds`, `BackoffRate`, `MaxDelaySeconds` or `JitterStrategy` has a value Step Functions rejects |
+ * | `invalid-catch-field` | warning | a `Catch[]` entry is an array, or its `ErrorEquals` is not a non-empty array of non-empty strings |
  * | `query-language-mismatch` | error | a JSONPath-only field (`InputPath`, `Parameters`, `ResultPath`, …) in a JSONata state, or `Arguments` / `Output` / `Items` in a JSONPath state, judged by the resolved `QueryLanguage` |
  *
  * Structural codes (`invalid-structure`, `invalid-state-type`, `invalid-field`,

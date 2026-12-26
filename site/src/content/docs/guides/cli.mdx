@@ -1099,6 +1099,8 @@ npx sfn-diagram 'machines/*.asl.json' --check --check-format json |
 | `end-with-next` | error | A state sets both `End: true` and `Next` |
 | `unsupported-transition` | error | `Next` or `End` on a Choice, Succeed or Fail state |
 | `unsupported-retry-catch` | error | `Retry` or `Catch` on a state type other than Task, Parallel or Map |
+| `invalid-retry-field` | warning | A `Retry[]` entry is an array, or its `ErrorEquals`, `MaxAttempts`, `IntervalSeconds`, `BackoffRate`, `MaxDelaySeconds` or `JitterStrategy` has a value Step Functions rejects |
+| `invalid-catch-field` | warning | A `Catch[]` entry is an array, or its `ErrorEquals` is not a non-empty array of non-empty strings |
 | `wait-without-duration` | error | A Wait sets none of `Seconds`, `SecondsPath`, `Timestamp`, `TimestampPath` |
 | `wait-multiple-durations` | error | A Wait sets more than one of those four fields |
 | `fail-conflicting-fields` | error | A Fail sets both `Error` and `ErrorPath`, or both `Cause` and `CausePath` |
