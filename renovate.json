@@ -14,6 +14,17 @@
       "enabled": false
     },
     {
+      "description": "minimatch 11.0.16 and later resolve to a minified bundle that inlines brace-expansion, balanced-match and @isaacs/nonrecursive-glob-match without their licence texts, so our standalone binaries and Action bundle would ship them without the required notices. The pnpm override holds our own builds below it; the published dependency range stays open. Lift both once the build collects those notices another way",
+      "matchPackageNames": ["minimatch"],
+      "allowedVersions": "<11.0.16"
+    },
+    {
+      "description": "scripts/check-release-message.mjs runs this copy of release-please to predict what release-please-action will parse, so it must not get ahead of the version the pinned action bundles. Merge by hand once the action has caught up",
+      "matchPackageNames": ["release-please"],
+      "groupName": "release-please",
+      "automerge": false
+    },
+    {
       "description": "TypeScript 7's npm package has no classic compiler API (it exports only ./unstable/*), and typescript-eslint and @astrojs/check don't accept it. Drop this once those tools support 7",
       "matchPackageNames": ["typescript"],
       "allowedVersions": "<7"

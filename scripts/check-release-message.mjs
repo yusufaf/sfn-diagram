@@ -1,10 +1,12 @@
 // Fails when release-please cannot parse the squash message a PR would merge with.
 //
 // release-please parses each commit on main with `@conventional-commits/parser`, which is
-// stricter than `conventional-commits-parser` (what commitlint uses): a body line that
-// starts with `identifier(` reads as the opening of a scope and the parse dies at the line
-// break. release-please swallows that into a debug log and drops the commit from the
-// release PR - #362's `feat` vanished that way and #353 said 1.8.1 (#387). So this runs
+// stricter than `conventional-commits-parser` (what commitlint uses). It swallows a parse
+// failure into a debug log and drops the commit from the release PR - #362's `feat`
+// vanished that way and #353 said 1.8.1 (#387). The body line that broke #362 parses since
+// release-please 17.12, but a malformed header or override block still fails. Keep the
+// installed release-please on the minor that release-please-action bundles, or this check
+// and the release run disagree. So this runs
 // release-please's own `parseConventionalCommits` and treats any swallowed failure, or an
 // empty result, as a failure. Going through that entry point rather than the parser also
 // applies the same `BEGIN_COMMIT_OVERRIDE` / `BEGIN_NESTED_COMMIT` handling a release run does.
@@ -28,7 +30,7 @@ import { parseConventionalCommits } from 'release-please/build/src/commit.js';
 import { runAsScript } from './lib/cliScript.mjs';
 
 const HINT =
-    'Do not start a body line with `identifier(` - indent the code or wrap it in backticks. ' +
+    'The header must be `type(scope): subject`, and PR-body prose must not name the override marker. ' +
     'To bypass, add a BEGIN_COMMIT_OVERRIDE ... END_COMMIT_OVERRIDE block to the PR body.';
 
 // A column-0 `* type!:` line, as GitHub writes each commit of a multi-commit squash.

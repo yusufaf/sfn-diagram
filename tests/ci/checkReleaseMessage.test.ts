@@ -10,21 +10,20 @@ import {
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8');
 
-// The merge commit of #362, whose release-please parse failed at 201:59 (#387).
+// The merge commit of #362. release-please before 17.12 failed to parse it at 201:59
+// and dropped it from the release (#387); 17.12 tolerates the line that broke it.
 const SQUASH_362 = fixture('a726ac4.commit.txt');
 
 describe('checkReleaseMessage', () => {
-    it('fails the real #362 squash message', () => {
+    it('passes the real #362 squash message', () => {
         const result = checkReleaseMessage({ message: SQUASH_362 });
-        expect(result.ok).toBe(false);
-        expect(result.errors.join('\n')).toContain('201:59');
+        expect(result).toMatchObject({ ok: true, parsedCount: 1 });
     });
 
-    it('passes the same message when the PR body carries a BEGIN_COMMIT_OVERRIDE block', () => {
-        const result = checkReleaseMessage({
-            message: SQUASH_362,
-            prBody: fixture('pr362.body.txt'),
-        });
+    it('passes an unparseable message when the PR body carries a BEGIN_COMMIT_OVERRIDE block', () => {
+        const message = 'fix(a(b)): c';
+        expect(checkReleaseMessage({ message }).ok).toBe(false);
+        const result = checkReleaseMessage({ message, prBody: fixture('pr362.body.txt') });
         expect(result).toMatchObject({ ok: true, parsedCount: 1 });
     });
 
@@ -35,9 +34,15 @@ describe('checkReleaseMessage', () => {
         expect(result.ok).toBe(true);
     });
 
-    it('fails a body line that starts with `identifier(` and runs past the line', () => {
+    it('passes a body line that starts with `identifier(` and runs past the line', () => {
         const result = checkReleaseMessage({ message: 'fix: a\n\nfoo(bar,\nbaz)' });
+        expect(result).toMatchObject({ ok: true, parsedCount: 1 });
+    });
+
+    it('fails a header release-please cannot parse, with the position', () => {
+        const result = checkReleaseMessage({ message: 'fix(a(b)): c' });
         expect(result.ok).toBe(false);
+        expect(result.errors.join('\n')).toContain('1:6');
     });
 
     // Hit by this check's own PR (#396): prose naming the marker made release-please
@@ -48,11 +53,6 @@ describe('checkReleaseMessage', () => {
             prBody: 'Honors the BEGIN_COMMIT_OVERRIDE block, as release-please does.',
         });
         expect(result.ok).toBe(false);
-    });
-
-    it('passes the same code when indented', () => {
-        const result = checkReleaseMessage({ message: 'fix: a\n\n    foo(bar,\n    baz)' });
-        expect(result.ok).toBe(true);
     });
 
     it('fails a message with no conventional header', () => {
