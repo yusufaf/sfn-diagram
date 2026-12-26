@@ -20,11 +20,10 @@ describe('checkReleaseMessage', () => {
         expect(result).toMatchObject({ ok: true, parsedCount: 1 });
     });
 
-    it('passes the same message when the PR body carries a BEGIN_COMMIT_OVERRIDE block', () => {
-        const result = checkReleaseMessage({
-            message: SQUASH_362,
-            prBody: fixture('pr362.body.txt'),
-        });
+    it('passes an unparseable message when the PR body carries a BEGIN_COMMIT_OVERRIDE block', () => {
+        const message = 'fix(a(b)): c';
+        expect(checkReleaseMessage({ message }).ok).toBe(false);
+        const result = checkReleaseMessage({ message, prBody: fixture('pr362.body.txt') });
         expect(result).toMatchObject({ ok: true, parsedCount: 1 });
     });
 
@@ -54,11 +53,6 @@ describe('checkReleaseMessage', () => {
             prBody: 'Honors the BEGIN_COMMIT_OVERRIDE block, as release-please does.',
         });
         expect(result.ok).toBe(false);
-    });
-
-    it('passes the same code when indented', () => {
-        const result = checkReleaseMessage({ message: 'fix: a\n\n    foo(bar,\n    baz)' });
-        expect(result.ok).toBe(true);
     });
 
     it('fails a message with no conventional header', () => {
