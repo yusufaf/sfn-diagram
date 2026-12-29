@@ -204,16 +204,22 @@ const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
  * 92,629 gzip, 0.0% under its raw budget, and html.js, which also ships the layout inside its
  * relayout script, from 559,150 to 574,046 raw and from 172,901 to 176,779 gzip. The other
  * entries that lay out a diagram kept at least 1% headroom and were left alone.
+ *
+ * `ci` and `index` were restated, to about 10% above their measurement, ahead of four small
+ * fixes (#760-#763). ci.js measured 408,614 raw and 118,554 gzip on `main`, 0.1% under its raw
+ * budget, so three of the four failed the check for adding as little as 550 bytes. index.js
+ * measured 410,828 raw and 118,903 gzip, and would have been left 136 bytes under its raw
+ * budget with all four merged. The other entries kept their budgets.
  */
 export const BUNDLE_BUDGETS = {
     'aws.js': { gzip: 1160, raw: 3050 },
     'bin.js': { gzip: 308000, raw: 1022000 },
     'cfn.js': { gzip: 13650, raw: 44000 },
-    'ci.js': { gzip: 119300, raw: 409000 },
+    'ci.js': { gzip: 130400, raw: 449500 },
     'element-auto.js': { gzip: 143000, raw: 492000 },
     'element.js': { gzip: 143000, raw: 491500 },
     'html.js': { gzip: 185600, raw: 603000 },
-    'index.js': { gzip: 121000, raw: 416000 },
+    'index.js': { gzip: 130800, raw: 452000 },
     'png.js': { gzip: 97300, raw: 331000 },
     'terraform.js': { gzip: 11200, raw: 39600 },
 };
