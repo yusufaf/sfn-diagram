@@ -40,7 +40,11 @@ jobs:
           # Neither platform had ever run a test on a PR before this, despite the
           # libuv exit-9 workaround in src/bin.ts being Windows-specific and the
           # binary-signing hardening in 8896b98 being macOS-specific.
-          - os: macos-latest
+          #
+          # On Intel, not macos-latest: GitHub is short of arm64 Macs and cancels jobs
+          # that never get one. GitHub retires this image on 2027-11-29. The OS is part
+          # of the check name the main ruleset requires, so change both together.
+          - os: macos-15-intel
             node: lts/*
             primary: false
           - os: windows-latest
