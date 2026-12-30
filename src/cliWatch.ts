@@ -199,7 +199,8 @@ export interface WatchPathsParams {
  * - **A throwing `onChange` does not stop the watch.** While a file is being edited it
  *   is routinely invalid for a moment, and a watcher that died on the first unparseable
  *   save would be useless.
- * - **No save is lost while a watch is being opened,** given `hasChanged`.
+ * - **A save made while a watch was being opened is reported,** for any target `hasChanged`
+ *   knows about.
  *
  * @param params - The targets, the watcher, the debounce and the change handler.
  *

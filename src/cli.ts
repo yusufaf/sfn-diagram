@@ -2542,11 +2542,15 @@ async function runWatch(params: RunWatchParams): Promise<number> {
     const cache = createLayoutCache();
     /** Which inputs' templates read each file, keyed by the file's absolute posix path. */
     const templateFileReaders = new Map<string, Set<string | null>>();
-    /** What each of those files held when a render last read it, under the same key. */
+    /**
+     * What each of those files held when it was first read, under the same key. A file is
+     * watched right after the pass that first reads it, and two templates may share it: with
+     * the latest text instead, a save between their reads would leave the first one stale.
+     */
     const templateFileTexts = new Map<string, string>();
     const recordRead = ({ path, readBy, text }: TemplateFileRead): void => {
         const key = toPosix(path);
-        templateFileTexts.set(key, text);
+        if (!templateFileTexts.has(key)) templateFileTexts.set(key, text);
         const readers = templateFileReaders.get(key) ?? new Set<string | null>();
         readers.add(readBy);
         templateFileReaders.set(key, readers);
@@ -2557,10 +2561,10 @@ async function runWatch(params: RunWatchParams): Promise<number> {
      * can be too coarse to tell two quick saves apart.
      */
     const hasChangedSinceRead = ({ target }: { target: string }): boolean => {
-        const lastText = templateFileTexts.get(toPosix(target));
-        if (lastText === undefined) return false;
+        const firstText = templateFileTexts.get(toPosix(target));
+        if (firstText === undefined) return false;
         try {
-            return createTemplateFileReader({ templatePath: target })({ path: target }) !== lastText;
+            return createTemplateFileReader({ templatePath: target })({ path: target }) !== firstText;
         } catch {
             // Gone or unreadable now, which the next render reports.
             return true;

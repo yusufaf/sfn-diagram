@@ -6487,6 +6487,35 @@ describe('--watch', () => {
         expect(await watching).toBe(0);
     }, 25_000);
 
+    it('re-renders every template sharing a file that was saved between their reads', async () => {
+        const templates = ['one.yaml', 'two.yaml'].map((name) => join(tempDir, name));
+        for (const template of templates) writeFileSync(template, samTemplate('shared.asl.json'), 'utf-8');
+        const save = (state: string): void => {
+            const pass = { End: true, Type: 'Pass' };
+            const machine = { StartAt: 'Start', States: { Start: pass, [state]: pass } };
+            writeFileSync(join(tempDir, 'shared.asl.json'), JSON.stringify(machine), 'utf-8');
+        };
+        save('Alpha');
+
+        // The first template's warning is printed before the second template reads the file.
+        let saved = false;
+        stderrSpy.mockImplementation((chunk: unknown) => {
+            errors.push(String(chunk));
+            if (!saved && String(chunk).includes('"Alpha"')) {
+                saved = true;
+                save('Alpha2');
+            }
+            return true;
+        });
+
+        const watching = run([...templates, '--check', '--watch']);
+        // Once from the second template's first read, then once from each template.
+        await waitFor(() => errors.join('').split('"Alpha2"').length - 1 >= 3);
+
+        process.emit('SIGINT');
+        expect(await watching).toBe(0);
+    }, 20_000);
+
     it('re-renders a nested stack template when its fromFile asset changes', async () => {
         const cdkDir = join(tempDir, 'cdk');
         cpSync(join(__dirname, 'fixtures', 'cfn', 'cdk-nested-asset'), cdkDir, { recursive: true });
