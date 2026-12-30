@@ -522,15 +522,9 @@ describe('id assignment scaling', () => {
     test('a container whose markers are all taken does not degrade quadratically', () => {
         const time = (size: number) => {
             const definition = buildMarkerCollisions(size);
-            return minTimeMs({ fn: () => buildIdResolver({ definition }), runs: 3 });
+            return minTimeMs({ fn: () => buildIdResolver({ definition }) });
         };
-        time(1000);
-
-        const small = Math.max(time(1000), 0.5);
-        const large = time(4000);
-
-        // 4x the input: linear is ~4x and quadratic ~16x.
-        expect(large / small).toBeLessThan(10);
+        expectLinearTime({ baseline: 1000, time });
         expect(buildIdResolver({ definition: buildMarkerCollisions(20) }).idsForName('P')).toEqual(['P__21']);
     });
 });

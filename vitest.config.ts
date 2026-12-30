@@ -35,14 +35,14 @@ export default defineConfig({
             // fails and ordinary churn does not. Raise them when the real numbers do.
             thresholds: { branches: 85, functions: 90, lines: 90, statements: 90 },
         },
+        // The default 5 s is close to what the slowest tests need on the Intel macOS
+        // runner. This only guards against hangs. Every project below inherits it.
+        testTimeout: 20_000,
         projects: [
             {
                 extends: true,
                 test: {
                     name: 'unit',
-                    // The default 5 s is close to what the slowest tests need on the Intel
-                    // macOS runner. This only guards against hangs.
-                    testTimeout: 20_000,
                     exclude: [
                         'packages/**',
                         'site/**',
