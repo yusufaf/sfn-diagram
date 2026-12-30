@@ -63,6 +63,28 @@ function minTimeMs(params: MinTimeMsParams): number {
     return best;
 }
 
+interface ExpectLinearTimeParams {
+    /** The smaller input size; raise it when the work is too fast to time at the default */
+    baseline?: number;
+    /** Times the work on an input of the given size, as a best of several samples */
+    time: (repeats: number) => number;
+}
+
+/**
+ * Asserts that 4x the input costs about 4x the time.
+ *
+ * The limit leaves room for slow CI runners: linear work measures 4-5x locally and has
+ * reached 9.3x on CI (#492), while quadratic work costs about 16x. The default baseline stays
+ * small so that a quadratic regression fails in seconds instead of hanging the suite.
+ */
+function expectLinearTime(params: ExpectLinearTimeParams): void {
+    const { baseline = 8000, time } = params;
+    time(baseline); // warm up, so JIT cost does not land on the first measurement
+    const small = Math.max(time(baseline), 0.5);
+    const large = time(baseline * 4);
+    expect(large / small).toBeLessThan(12);
+}
+
 interface MeasureLayoutRatioParams {
     /** Builds the machine for a given size */
     build: (size: number) => AslDefinition;
@@ -464,36 +486,21 @@ describe('Fn::Sub substitution scaling', () => {
     // Asserted as a ratio rather than a wall-clock budget, like the checks above.
     function timeResolve(repeats: number): number {
         const value = { 'Fn::Sub': '${'.repeat(repeats) };
-        const start = performance.now();
-        resolveIntrinsics({ value });
-        return performance.now() - start;
+        return minTimeMs({ fn: () => resolveIntrinsics({ value }) });
     }
 
     test('a template of repeated "${" does not degrade quadratically', () => {
-        timeResolve(8000); // warm up, so JIT cost does not land on the first measurement
-
-        const small = Math.max(timeResolve(8000), 0.5);
-        const large = timeResolve(32000); // 4x the input
-
-        // Linear is ~4x and quadratic ~16x. 8 sits clear of both.
-        expect(large / small).toBeLessThan(8);
+        expectLinearTime({ time: timeResolve });
     });
 
     // The same pattern now also scans the whole DefinitionString once, outside Fn::Sub.
     function timeApply(repeats: number): number {
         const value = '${'.repeat(repeats);
-        const start = performance.now();
-        applySubstitutions({ substitutions: { X: 'y' }, value });
-        return performance.now() - start;
+        return minTimeMs({ fn: () => applySubstitutions({ substitutions: { X: 'y' }, value }) });
     }
 
     test('substituting a definition of repeated "${" does not degrade quadratically', () => {
-        timeApply(8000);
-
-        const small = Math.max(timeApply(8000), 0.5);
-        const large = timeApply(32000);
-
-        expect(large / small).toBeLessThan(8);
+        expectLinearTime({ time: timeApply });
     });
 });
 
@@ -532,22 +539,15 @@ describe('bare placeholder quoting scaling', () => {
     // ASL files are untrusted input to the Action and `comment gitlab`. When strict JSON
     // parsing fails, every bare `${` is checked for a placeholder name; looking ahead for
     // the closing brace from each one rescanned to the end of the text and was quadratic.
-    // 4x the input costs 4-5x locally and up to 8.5x on CI runners when linear, and ~16x
-    // when quadratic; 12 sits clear of both.
     for (const [label, unit] of [
         ['repeated "${"', '${'],
         ['repeated "${name"', '${Name'],
     ] as const) {
         test(`a definition of ${label} is quoted in linear time`, () => {
-            const time = (repeats: number) =>
-                minTimeMs({ fn: () => quoteBarePlaceholders(unit.repeat(repeats) + '}') });
-            time(32000);
-
-            // Large enough that the baseline sits well above timer noise.
-            const small = time(32000);
-            const large = time(128000);
-
-            expect(large / small).toBeLessThan(12);
+            expectLinearTime({
+                baseline: 32000,
+                time: (repeats) => minTimeMs({ fn: () => quoteBarePlaceholders(unit.repeat(repeats) + '}') }),
+            });
         });
     }
 });
@@ -555,8 +555,7 @@ describe('bare placeholder quoting scaling', () => {
 describe('Terraform scanning', () => {
     // Terraform files are untrusted input to the CLI, the library and the Action, like CFN
     // templates (#352). The HCL lexer must visit each character once: a scanner that rescans
-    // from the next character after a failed `${` or `%{` is quadratic. Asserted as a ratio
-    // (4x the input costs ~4x when linear, ~16x when quadratic; 8 sits clear of both).
+    // from the next character after a failed `${` or `%{` is quadratic.
     function timeTokenize(source: string): number {
         return minTimeMs({
             fn: () => {
@@ -570,10 +569,7 @@ describe('Terraform scanning', () => {
     }
 
     function expectLinear(build: (repeats: number) => string): void {
-        timeTokenize(build(8000)); // warm up, so JIT cost does not land on the first measurement
-        const small = Math.max(timeTokenize(build(8000)), 0.5);
-        const large = timeTokenize(build(32000));
-        expect(large / small).toBeLessThan(8);
+        expectLinearTime({ time: (repeats) => timeTokenize(build(repeats)) });
     }
 
     test('a heredoc full of interpolations scans in linear time', () => {
@@ -602,10 +598,6 @@ describe('Terraform scanning', () => {
             return minTimeMs({ fn: () => evaluateHclLiteral({ source, tokens }) });
         }
 
-        timeEvaluate(8000);
-        const small = Math.max(timeEvaluate(8000), 0.5);
-        const large = timeEvaluate(32000);
-
-        expect(large / small).toBeLessThan(8);
+        expectLinearTime({ time: timeEvaluate });
     });
 });

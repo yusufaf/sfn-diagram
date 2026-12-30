@@ -40,6 +40,9 @@ export default defineConfig({
                 extends: true,
                 test: {
                     name: 'unit',
+                    // The default 5 s is close to what the slowest tests need on the Intel
+                    // macOS runner. This only guards against hangs.
+                    testTimeout: 20_000,
                     exclude: [
                         'packages/**',
                         'site/**',
