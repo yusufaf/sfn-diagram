@@ -6449,6 +6449,73 @@ describe('--watch', () => {
         expect(await watching).toBe(0);
     }, 20_000);
 
+    it('picks up a DefinitionUri file saved after it was read but before its watch opened (#754)', async () => {
+        const template = join(tempDir, 'template.yaml');
+        /** Save a machine that lints with a warning naming `state`. */
+        const save = (file: string, state: string): void => {
+            const pass = { End: true, Type: 'Pass' };
+            const machine = { StartAt: 'Start', States: { Start: pass, [state]: pass } };
+            writeFileSync(join(tempDir, file), JSON.stringify(machine), 'utf-8');
+        };
+        writeFileSync(template, samTemplate('a.asl.json'), 'utf-8');
+        save('a.asl.json', 'Alpha');
+        save('b.asl.json', 'Beta');
+
+        // --check prints that warning after reading the file and before watching it, so a
+        // save made from inside the write lands in the gap every time.
+        const saveOnWarning = new Map([
+            ['"Alpha"', () => save('a.asl.json', 'Alpha2')],
+            ['"Beta"', () => save('b.asl.json', 'Beta2')],
+        ]);
+        stderrSpy.mockImplementation((chunk: unknown) => {
+            errors.push(String(chunk));
+            for (const [state, saveAgain] of saveOnWarning) {
+                if (!String(chunk).includes(state)) continue;
+                saveOnWarning.delete(state);
+                saveAgain();
+            }
+            return true;
+        });
+
+        const watching = run([template, '--check', '--watch']);
+        await waitFor(() => errors.join('').includes('"Alpha2"'));
+
+        writeFileSync(template, samTemplate('b.asl.json'), 'utf-8');
+        await waitFor(() => errors.join('').includes('"Beta2"'));
+
+        process.emit('SIGINT');
+        expect(await watching).toBe(0);
+    }, 25_000);
+
+    it('re-renders every template sharing a file that was saved between their reads', async () => {
+        const templates = ['one.yaml', 'two.yaml'].map((name) => join(tempDir, name));
+        for (const template of templates) writeFileSync(template, samTemplate('shared.asl.json'), 'utf-8');
+        const save = (state: string): void => {
+            const pass = { End: true, Type: 'Pass' };
+            const machine = { StartAt: 'Start', States: { Start: pass, [state]: pass } };
+            writeFileSync(join(tempDir, 'shared.asl.json'), JSON.stringify(machine), 'utf-8');
+        };
+        save('Alpha');
+
+        // The first template's warning is printed before the second template reads the file.
+        let saved = false;
+        stderrSpy.mockImplementation((chunk: unknown) => {
+            errors.push(String(chunk));
+            if (!saved && String(chunk).includes('"Alpha"')) {
+                saved = true;
+                save('Alpha2');
+            }
+            return true;
+        });
+
+        const watching = run([...templates, '--check', '--watch']);
+        // Once from the second template's first read, then once from each template.
+        await waitFor(() => errors.join('').split('"Alpha2"').length - 1 >= 3);
+
+        process.emit('SIGINT');
+        expect(await watching).toBe(0);
+    }, 20_000);
+
     it('re-renders a nested stack template when its fromFile asset changes', async () => {
         const cdkDir = join(tempDir, 'cdk');
         cpSync(join(__dirname, 'fixtures', 'cfn', 'cdk-nested-asset'), cdkDir, { recursive: true });

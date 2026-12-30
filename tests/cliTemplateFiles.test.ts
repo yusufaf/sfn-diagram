@@ -64,12 +64,15 @@ describe('createTemplateFileReader', () => {
     describe('with onRead and a cache', () => {
         const templatePath = () => join(tempDir, 'a', 'template.yaml');
 
-        it('reports each file it reads by absolute path', () => {
+        it('reports each file it reads by absolute path, with its text', () => {
             const onRead = vi.fn();
             const reader = createTemplateFileReader({ onRead, templatePath: templatePath() });
             reader({ path: 'sm/x.asl.json' });
             expect(onRead).toHaveBeenCalledTimes(1);
-            expect(onRead).toHaveBeenCalledWith({ path: join(tempDir, 'a', 'sm', 'x.asl.json') });
+            expect(onRead).toHaveBeenCalledWith({
+                path: join(tempDir, 'a', 'sm', 'x.asl.json'),
+                text: '{"StartAt":"A"}',
+            });
         });
 
         it('does not report a read that failed', () => {

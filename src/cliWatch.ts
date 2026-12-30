@@ -159,6 +159,12 @@ export interface WatchChangeParams {
 export interface WatchPathsParams {
     /** The quiet period, in milliseconds, before a burst is reported. */
     debounceMs: number;
+    /**
+     * Whether a target has changed since it was last read. Asked once per target, right
+     * after its watch opens: a save that landed between the read and the watch fires no
+     * event, so a `true` is reported as a change. Omit when nothing was read beforehand.
+     */
+    hasChanged?: (params: { target: string }) => boolean;
     /** Called with the de-duplicated paths from one burst. Never called concurrently. */
     onChange: (params: WatchChangeParams) => Promise<void>;
     /**
@@ -183,7 +189,7 @@ export interface WatchPathsParams {
 /**
  * Watch a set of files and directories, reporting each settled burst of changes once.
  *
- * Three properties the callers depend on:
+ * Four properties the callers depend on:
  *
  * - **Bursts collapse.** One save produces several events; without debouncing it
  *   re-rendered once per event.
@@ -193,6 +199,8 @@ export interface WatchPathsParams {
  * - **A throwing `onChange` does not stop the watch.** While a file is being edited it
  *   is routinely invalid for a moment, and a watcher that died on the first unparseable
  *   save would be useless.
+ * - **A save made while a watch was being opened is reported,** for any target `hasChanged`
+ *   knows about.
  *
  * @param params - The targets, the watcher, the debounce and the change handler.
  *
@@ -213,6 +221,7 @@ export interface WatchPathsParams {
 export async function watchPaths(params: WatchPathsParams): Promise<void> {
     const {
         debounceMs,
+        hasChanged,
         onChange,
         onWatchError,
         schedule = defaultSchedule,
@@ -257,21 +266,19 @@ export async function watchPaths(params: WatchPathsParams): Promise<void> {
     const watchTarget = (target: string): void => {
         if (attempted.has(target)) return;
         attempted.add(target);
+        const onEvent = ({ path }: { path: string }): void => {
+            if (signal.aborted) return;
+            pending.add(path);
+            scheduled.cancel?.();
+            scheduled.cancel = schedule(flush, debounceMs);
+        };
         try {
-            handles.push(
-                watch({
-                    onEvent: ({ path }) => {
-                        if (signal.aborted) return;
-                        pending.add(path);
-                        scheduled.cancel?.();
-                        scheduled.cancel = schedule(flush, debounceMs);
-                    },
-                    target,
-                }),
-            );
+            handles.push(watch({ onEvent, target }));
         } catch (error) {
             onWatchError?.({ error, target });
+            return;
         }
+        if (hasChanged?.({ target })) onEvent({ path: target });
     };
     const addTargets = (params: { targets: string[] }): void => {
         // The handles are closed once the signal aborts, so a watch opened after that

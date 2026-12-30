@@ -69,10 +69,10 @@ export interface CreateTemplateFileReaderParams {
      */
     cache?: Map<string, string>;
     /**
-     * Called with the absolute path after each successful read from disk; not on a cache
-     * hit or a failed read.
+     * Called with the absolute path and the text after each successful read from disk; not
+     * on a cache hit or a failed read.
      */
-    onRead?: (params: { path: string }) => void;
+    onRead?: (params: { path: string; text: string }) => void;
     /** The template file, absolute or relative to the working directory. */
     templatePath: string;
 }
@@ -113,7 +113,7 @@ export function createTemplateFileReader(
         }
         const text = readBesideTemplate({ absolutePath });
         cache?.set(absolutePath, text);
-        onRead?.({ path: absolutePath });
+        onRead?.({ path: absolutePath, text });
         return text;
     };
 }
