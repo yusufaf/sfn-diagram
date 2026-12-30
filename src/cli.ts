@@ -2498,6 +2498,28 @@ function watchOutputKey(path: string): string {
     }
 }
 
+/**
+ * The key `--watch` compares paths by, so two spellings of one file match.
+ *
+ * Windows folds case the way `path.relative()` does there. {@link isUnderAnyRoot} relies on
+ * that to leave a file to its glob root's watch, whose events use the root's spelling. For
+ * matching only: never print the key or open it.
+ *
+ * @param path - A path in any spelling, relative to the working directory or absolute.
+ *
+ * @returns The absolute path, lowercased on Windows.
+ *
+ * @example
+ * ```typescript
+ * watchPathKey('./Machines/b.json') === watchPathKey('machines/b.json');
+ * // true on Windows, false elsewhere
+ * ```
+ */
+export function watchPathKey(path: string): string {
+    const absolute = resolve(toPosix(path));
+    return process.platform === 'win32' ? absolute.toLowerCase() : absolute;
+}
+
 /** Parameters for {@link runWatch}. */
 interface RunWatchParams {
     /** The parsed command line. */
@@ -2562,20 +2584,21 @@ async function runWatch(params: RunWatchParams): Promise<number> {
     });
 
     const cache = createLayoutCache();
-    /** Which inputs' templates read each file, keyed by the file's absolute posix path. */
+    /** Which inputs' templates read each file, keyed by {@link watchPathKey}. */
     const templateFileReaders = new Map<string, Set<string | null>>();
     /**
-     * What each of those files held when it was first read, under the same key. A file is
+     * What each of those files held when it was first read, by absolute posix path. A file is
      * watched right after the pass that first reads it, and two templates may share it: with
      * the latest text instead, a save between their reads would leave the first one stale.
      */
     const templateFileTexts = new Map<string, string>();
     const recordRead = ({ path, readBy, text }: TemplateFileRead): void => {
-        const key = toPosix(path);
-        if (!templateFileTexts.has(key)) templateFileTexts.set(key, text);
-        const readers = templateFileReaders.get(key) ?? new Set<string | null>();
+        const textKey = toPosix(path);
+        if (!templateFileTexts.has(textKey)) templateFileTexts.set(textKey, text);
+        const readersKey = watchPathKey(path);
+        const readers = templateFileReaders.get(readersKey) ?? new Set<string | null>();
         readers.add(readBy);
-        templateFileReaders.set(key, readers);
+        templateFileReaders.set(readersKey, readers);
     };
     // Direct files need a snapshot only on the first pass. Keep the spelling used
     // by expandInputs so a changed glob match can be re-rendered on its own.
@@ -2730,8 +2753,8 @@ function isBatchWideTarget(params: IsBatchWideTargetParams): boolean {
             : null,
     ].filter((candidate): candidate is string => candidate !== null);
     // The loaded config is absolute, but an event can name ./opt.json.
-    const changed = resolve(toPosix(path));
-    return batchWide.some((candidate) => resolve(toPosix(candidate)) === changed);
+    const changed = watchPathKey(path);
+    return batchWide.some((candidate) => watchPathKey(candidate) === changed);
 }
 
 /** Parameters for {@link inputsToRerender}. */
@@ -2743,7 +2766,7 @@ export interface InputsToRerenderParams {
     /** The paths one burst reported as changed. */
     paths: string[];
     /**
-     * Keyed by `toPosix` of a template file's absolute path: the inputs (`source.path`)
+     * Keyed by {@link watchPathKey} of a template file: the inputs (`source.path`)
      * whose templates read it, and `null` for the `--diff` baseline's template.
      */
     templateFileReaders: ReadonlyMap<string, ReadonlySet<string | null>>;
@@ -2769,9 +2792,11 @@ export interface InputsToRerenderParams {
  *     args: parseArgs(['template.yaml', '--watch']),
  *     configPath: null,
  *     paths: ['statemachine/order.asl.json'],
- *     templateFileReaders: new Map([['/repo/statemachine/order.asl.json', new Set(['template.yaml'])]]),
+ *     templateFileReaders: new Map([
+ *         [watchPathKey('statemachine/order.asl.json'), new Set(['template.yaml'])],
+ *     ]),
  * });
- * // ['statemachine/order.asl.json', 'template.yaml'] when run from /repo
+ * // ['statemachine/order.asl.json', 'template.yaml']
  * ```
  */
 export function inputsToRerender(params: InputsToRerenderParams): string[] | null {
@@ -2779,7 +2804,7 @@ export function inputsToRerender(params: InputsToRerenderParams): string[] | nul
     const only = new Set<string>();
     for (const path of paths) {
         if (isBatchWideTarget({ args, configPath, path })) return null;
-        const readers = templateFileReaders.get(toPosix(resolve(path)));
+        const readers = templateFileReaders.get(watchPathKey(path));
         if (readers?.has(null)) return null;
         // The path itself stays in: it may be an input as well, and an entry that matches
         // no input is ignored once another entry matches.
@@ -3448,10 +3473,10 @@ async function renderResolvedBatch(
     // directory rather than its matches, so a file created later fires an event too.
     watchTargets.push(...collectWatchTargets({ args, configPath, sources }));
 
-    // A directory event can name dir/b.json for a literal ./dir/b.json. Normalise
-    // only for matching, keeping the original source and its planned output together.
-    const inputKey = (path: string): string => resolve(toPosix(path));
-    const wanted = only === null ? null : new Set(only.map(inputKey));
+    // A directory event can name dir/b.json for a literal ./dir/b.json, or for Dir/b.json
+    // on Windows. Normalise only for matching, keeping the original source and its planned
+    // output together.
+    const wanted = only === null ? null : new Set(only.map(watchPathKey));
     const work: Array<{ outputPath: string | null; source: CliInputSource }> =
         sources
             .map((source, index) => ({
@@ -3461,7 +3486,7 @@ async function renderResolvedBatch(
             }))
             .filter(
                 ({ source }) =>
-                    wanted === null || (source.kind === 'file' && wanted.has(inputKey(source.path))),
+                    wanted === null || (source.kind === 'file' && wanted.has(watchPathKey(source.path))),
             );
 
     // The fallback the `--watch` path assumed existed. `only` can name something that

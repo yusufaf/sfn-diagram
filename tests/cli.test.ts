@@ -34,6 +34,7 @@ import {
     parseArgs,
     reportUnexpectedError,
     run,
+    watchPathKey,
 } from '../src/cli';
 import { toPosix } from '../src/cliInputs';
 import * as cliWatch from '../src/cliWatch';
@@ -6225,10 +6226,9 @@ describe('--watch', () => {
     });
 
     describe('inputsToRerender', () => {
-        const key = (path: string) => toPosix(resolve(path));
         const definitionFile = join('sam', 'statemachine', 'order.asl.json');
         const readers = (entries: Array<[string, Array<string | null>]>) =>
-            new Map(entries.map(([path, readBy]) => [key(path), new Set(readBy)]));
+            new Map(entries.map(([path, readBy]) => [watchPathKey(path), new Set(readBy)]));
 
         it('maps a changed template file to the template that read it', () => {
             expect(
@@ -6283,6 +6283,29 @@ describe('--watch', () => {
                     templateFileReaders: new Map(),
                 }),
             ).toBeNull();
+        });
+
+        it.runIf(process.platform === 'win32')('recognises a config named in another case on Windows (#777)', () => {
+            expect(
+                inputsToRerender({
+                    args: parseArgs(['a.asl.json', '--config', 'opt.json']),
+                    configPath: resolve('opt.json'),
+                    paths: ['OPT.json'],
+                    templateFileReaders: new Map(),
+                }),
+            ).toBeNull();
+        });
+
+        it.skipIf(process.platform === 'win32')('keeps paths that differ in case apart elsewhere (#777)', () => {
+            const upperCased = definitionFile.toUpperCase();
+            expect(
+                inputsToRerender({
+                    args: parseArgs(['sam/template.yaml']),
+                    configPath: null,
+                    paths: [upperCased],
+                    templateFileReaders: readers([[definitionFile, ['sam/template.yaml']]]),
+                }),
+            ).toEqual([upperCased]);
         });
 
         it('passes an input that changed through as itself', () => {
@@ -6619,6 +6642,78 @@ describe('--watch', () => {
     /** {@link passMachine} as YAML ASL. */
     const passMachineYaml = (state: string): string =>
         `StartAt: ${state}\nStates:\n  ${state}:\n    Type: Pass\n    End: true\n`;
+
+    it.runIf(process.platform === 'win32')('redraws a literal whose case differs from the glob root in a shared burst (#777)', async () => {
+        const root = join(tempDir, 'machines');
+        const first = join(root, 'a.asl.json');
+        const second = join(root, 'b.json');
+        const stable = join(root, 'c.asl.json');
+        const out = join(tempDir, 'out');
+        mkdirSync(root);
+        writeFileSync(first, passMachine('First'));
+        writeFileSync(second, passMachine('Second'));
+        writeFileSync(stable, passMachine('Stable'));
+        const watch = vi.fn<cliWatch.WatchFactory>(() => ({ close: vi.fn() }));
+        const factory = vi.spyOn(cliWatch, 'createFsWatchFactory').mockReturnValue(watch);
+        vi.useFakeTimers();
+        const watching = run([
+            join(root, '*.asl.json'),
+            join(tempDir, 'Machines', 'b.json'),
+            '--watch',
+            '--out-dir',
+            out,
+        ]);
+        try {
+            await vi.advanceTimersByTimeAsync(500);
+            expect(watch).toHaveBeenCalledTimes(1);
+            const { onEvent } = watch.mock.calls[0][0];
+            writeFileSync(first, passMachine('UpdatedA'));
+            writeFileSync(second, passMachine('UpdatedB'));
+            // No event for c: a full redraw would pick this edit up too.
+            writeFileSync(stable, passMachine('Unreported'));
+            onEvent({ path: first });
+            onEvent({ path: second });
+            await vi.advanceTimersByTimeAsync(500);
+            expect(readFileSync(join(out, 'a.svg'), 'utf-8')).toContain('UpdatedA');
+            expect(readFileSync(join(out, 'b.svg'), 'utf-8')).toContain('UpdatedB');
+            expect(readFileSync(join(out, 'c.svg'), 'utf-8')).toContain('Stable');
+        } finally {
+            factory.mockRestore();
+            vi.useRealTimers();
+            process.emit('SIGINT');
+            expect(await watching).toBe(0);
+        }
+    });
+
+    it.runIf(process.platform === 'win32')('redraws a template whose DefinitionUri case differs from the glob root (#777)', async () => {
+        const root = join(tempDir, 'machines');
+        const definition = join(root, 'a.asl.json');
+        const template = join(tempDir, 'template.yaml');
+        const out = join(tempDir, 'out');
+        mkdirSync(root);
+        writeFileSync(definition, passMachine('First'));
+        writeFileSync(template, samTemplate('Machines/a.asl.json'));
+        const watch = vi.fn<cliWatch.WatchFactory>(() => ({ close: vi.fn() }));
+        const factory = vi.spyOn(cliWatch, 'createFsWatchFactory').mockReturnValue(watch);
+        vi.useFakeTimers();
+        const watching = run([join(root, '*.asl.json'), template, '--watch', '--out-dir', out]);
+        try {
+            await vi.advanceTimersByTimeAsync(500);
+            // The glob root and the template: the definition gets no watch of its own.
+            expect(watch).toHaveBeenCalledTimes(2);
+            const { onEvent } = watch.mock.calls[0][0];
+            writeFileSync(definition, passMachine('Updated'));
+            onEvent({ path: definition });
+            await vi.advanceTimersByTimeAsync(500);
+            expect(readFileSync(join(out, 'a.svg'), 'utf-8')).toContain('Updated');
+            expect(readFileSync(join(out, 'template.svg'), 'utf-8')).toContain('Updated');
+        } finally {
+            factory.mockRestore();
+            vi.useRealTimers();
+            process.emit('SIGINT');
+            expect(await watching).toBe(0);
+        }
+    });
 
     it('re-renders a plain YAML ASL file when it changes', async () => {
         const file = join(tempDir, 'flow.asl.yaml');
