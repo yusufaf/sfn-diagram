@@ -6475,7 +6475,9 @@ describe('--watch', () => {
             // macOS can also report the watched directory itself.
             const changesTo = (path: string) =>
                 errors.filter((line) => toPosix(line) === `  ${toPosix(path)} changed\n`);
-            expect(changesTo(file)).toHaveLength(1);
+            // It can deliver the save itself after the catch-up has already been reported.
+            if (process.platform === 'darwin') expect(changesTo(file)).not.toHaveLength(0);
+            else expect(changesTo(file)).toHaveLength(1);
             if (file === input) {
                 vi.useRealTimers();
                 writeFileSync(input, passMachine('Third'));
