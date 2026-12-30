@@ -533,6 +533,60 @@ describe('watchPaths', () => {
             expect(problems).toEqual(['bad.json']);
         });
 
+        it('reports an added target that was saved before its watch opened', async () => {
+            const watcher = fakeWatcher();
+            const controller = new AbortController();
+            const seen: string[][] = [];
+            const asked: string[] = [];
+
+            const watching = watchPaths({
+                ...immediateDebounce,
+                hasChanged: ({ target }) => {
+                    // Asked only once the watch is open, or a save could still slip between.
+                    expect(watcher.watched).toContain(target);
+                    asked.push(target);
+                    return target === 'saved.json';
+                },
+                onChange: async ({ addTargets, paths }) => {
+                    seen.push(paths);
+                    addTargets({ targets: ['saved.json', 'same.json'] });
+                },
+                signal: controller.signal,
+                targets: ['a.json'],
+                watch: watcher.watch,
+            });
+
+            watcher.fire('a.json', 'a.json');
+            await settle();
+            await settle();
+            controller.abort();
+            await watching;
+
+            expect(seen).toEqual([['a.json'], ['saved.json']]);
+            expect(asked).toEqual(['a.json', 'saved.json', 'same.json']);
+        });
+
+        it('does not ask whether a target that could not be watched has changed', async () => {
+            const controller = new AbortController();
+            const hasChanged = vi.fn(() => true);
+
+            const watching = watchPaths({
+                ...immediateDebounce,
+                hasChanged,
+                onChange: async () => {},
+                signal: controller.signal,
+                targets: ['bad.json'],
+                watch: () => {
+                    throw new Error('ENOENT');
+                },
+            });
+            await settle();
+            controller.abort();
+            await watching;
+
+            expect(hasChanged).not.toHaveBeenCalled();
+        });
+
         it('ignores targets added after the signal aborted', async () => {
             const watcher = fakeWatcher();
             const controller = new AbortController();

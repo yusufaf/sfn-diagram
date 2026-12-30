@@ -2130,7 +2130,10 @@ async function renderOneInput(params: RenderOneInputParams): Promise<number> {
             ...(templateFileCache === null ? {} : { cache: templateFileCache }),
             ...(onTemplateFileRead === null
                 ? {}
-                : { onRead: ({ path }: { path: string }) => onTemplateFileRead({ path, readBy }) }),
+                : {
+                      onRead: ({ path, text }: { path: string; text: string }) =>
+                          onTemplateFileRead({ path, readBy, text }),
+                  }),
             templatePath,
         });
     /** Write this render's output, honouring the atomic-write choice once. */
@@ -2466,6 +2469,8 @@ interface TemplateFileRead {
     path: string;
     /** The input (`source.path`) whose template read it, or `null` for the `--diff` baseline. */
     readBy: string | null;
+    /** What the file held when it was read. */
+    text: string;
 }
 
 /** How long a burst of filesystem events is allowed to settle before re-rendering. */
@@ -2537,11 +2542,29 @@ async function runWatch(params: RunWatchParams): Promise<number> {
     const cache = createLayoutCache();
     /** Which inputs' templates read each file, keyed by the file's absolute posix path. */
     const templateFileReaders = new Map<string, Set<string | null>>();
-    const recordRead = ({ path, readBy }: TemplateFileRead): void => {
+    /** What each of those files held when a render last read it, under the same key. */
+    const templateFileTexts = new Map<string, string>();
+    const recordRead = ({ path, readBy, text }: TemplateFileRead): void => {
         const key = toPosix(path);
+        templateFileTexts.set(key, text);
         const readers = templateFileReaders.get(key) ?? new Set<string | null>();
         readers.add(readBy);
         templateFileReaders.set(key, readers);
+    };
+    /**
+     * Whether a file a template read has been saved since. Such a file is only known, and so
+     * only watched, once a render has read it (#754). Compares contents, because a timestamp
+     * can be too coarse to tell two quick saves apart.
+     */
+    const hasChangedSinceRead = ({ target }: { target: string }): boolean => {
+        const lastText = templateFileTexts.get(toPosix(target));
+        if (lastText === undefined) return false;
+        try {
+            return createTemplateFileReader({ templatePath: target })({ path: target }) !== lastText;
+        } catch {
+            // Gone or unreadable now, which the next render reports.
+            return true;
+        }
     };
     const first = await renderResolvedBatch({
         args,
@@ -2573,6 +2596,7 @@ async function runWatch(params: RunWatchParams): Promise<number> {
     try {
         await watchPaths({
             debounceMs: WATCH_DEBOUNCE_MS,
+            hasChanged: hasChangedSinceRead,
             onChange: async ({ addTargets, paths }) => {
                 const only = inputsToRerender({
                     args,
