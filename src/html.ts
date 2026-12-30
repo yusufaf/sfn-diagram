@@ -199,7 +199,11 @@ function buildHtmlViews(params: {
         edgeHitAreas: true,
     };
 
-    const { edges, nodes, parsed } = buildDiagramGraph({ definition: aslObj, options: viewOptions });
+    const { edges, nodes, parsed } = buildDiagramGraph({
+        definition: aslObj,
+        options: viewOptions,
+        removedContainerIds: diff?.removedContainerIds,
+    });
     const overlays: ResolvedOverlays = {
         diff,
         execution:

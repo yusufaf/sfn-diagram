@@ -119,7 +119,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
     await browser?.close();
-});
+}, 60_000);
 
 beforeAll(async () => {
     page = await browser.newPage();

@@ -9,6 +9,12 @@ export interface ApplyCatchHandlingParams {
     mode: CatchHandling;
     /** Graph nodes from parseAsl. */
     nodes: StateNode[];
+    /**
+     * The states a diff removed, each with the id of the container it sat in, if any. A
+     * diff draws them without any transition, so they are kept although nothing reaches
+     * them.
+     */
+    removedContainerIds?: ReadonlyMap<string, string | undefined>;
     /** Id of the start state, which is never removed. */
     startStateId?: string;
 }
@@ -34,7 +40,7 @@ export function applyCatchHandling(params: ApplyCatchHandlingParams): {
     edges: GraphEdge[];
     nodes: StateNode[];
 } {
-    const { edges, mode, nodes, startStateId } = params;
+    const { edges, mode, nodes, removedContainerIds = new Map(), startStateId } = params;
 
     if (mode === 'show') {
         return { edges, nodes };
@@ -87,6 +93,12 @@ export function applyCatchHandling(params: ApplyCatchHandlingParams): {
         if (source && MAP_IO_NODE_TYPES.has(source.type) && reachableIds.has(edge.to)) {
             reachableIds.add(edge.from);
         }
+    }
+
+    // A state removed from inside a container is only kept with that container: one that
+    // sits in a hidden catch handler would be left without the box around it.
+    for (const [removedId, containerId] of removedContainerIds) {
+        if (containerId === undefined || reachableIds.has(containerId)) reachableIds.add(removedId);
     }
 
     const survivingNodes = nodes.filter((node) => reachableIds.has(node.id));

@@ -100,7 +100,7 @@ describe('generateSvg output is well-formed XML (#459)', () => {
 
     afterAll(async () => {
         await browser?.close();
-    });
+    }, 60_000);
 
     it('parses as image/svg+xml with no parsererror when names contain U+00A0', async () => {
         const { svg } = generateSvg({ aslDefinition: NBSP_DEFINITION });

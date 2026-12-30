@@ -97,6 +97,8 @@ export interface StateDiff {
      */
     ownChanges: string[];
     removed: string[];
+    /** Every id `removed` lists, with the id of the container it was removed from, if any. */
+    removedContainerIds: Map<string, string | undefined>;
     /**
      * Each removed state's definition as it was in `before`, keyed by the same id
      * `removed` lists. `mergedAsl` only carries an orphan stub for it, so this is the
@@ -323,16 +325,24 @@ export function computeStateDiff(beforeAsl: AslDefinition, afterAsl: AslDefiniti
     const ownChanges: string[] = [];
     const removed: string[] = [];
     const unchanged: string[] = [];
+    const removedContainerIds = new Map<string, string | undefined>();
     const removedStates: Record<string, AslState> = {};
     const buckets = { added, modified, removed, unchanged };
     for (const { name, ownChange, removedState, status, steps } of classified) {
         const id = resolver.resolve(scopeFor(steps), name);
         buckets[status].push(id);
         if (ownChange) ownChanges.push(id);
-        if (removedState) removedStates[id] = removedState;
+        if (removedState) {
+            const container = steps.at(-1);
+            removedContainerIds.set(
+                id,
+                container && resolver.resolve(scopeFor(steps.slice(0, -1)), container.containerName)
+            );
+            removedStates[id] = removedState;
+        }
     }
 
-    return { added, mergedAsl, modified, ownChanges, removed, removedStates, unchanged };
+    return { added, mergedAsl, modified, ownChanges, removed, removedContainerIds, removedStates, unchanged };
 }
 
 /** Map each changed state to its diff status for per-node highlighting. */
@@ -467,7 +477,11 @@ export function generateDiff(params: GenerateDiffParams): DiffOutput {
         diagramTitle: options.diagramTitle ?? mergedAsl.Comment,
     });
     // One parse serves both the collapse plan below and the render.
-    const { edges, nodes } = buildDiagramGraph({ definition: mergedAsl, options: mergedOptions });
+    const { edges, nodes } = buildDiagramGraph({
+        definition: mergedAsl,
+        options: mergedOptions,
+        removedContainerIds: diff.removedContainerIds,
+    });
 
     // The graph has already had catch handling applied, so the hidden-descendant
     // closure in the plan matches what the rendered diagram actually hides — otherwise
@@ -510,9 +524,8 @@ export function generateDiff(params: GenerateDiffParams): DiffOutput {
  * Produces `stateDiagram-v2` syntax where added states are green, modified states
  * yellow, and removed states red (via Mermaid `classDef`s) — rendered natively by
  * GitHub, GitLab, and docs tooling with no image hosting required. Removed states
- * are kept as orphan nodes so they stay visible, unless `catchHandling: 'hide'` is
- * set, which drops them like any other state unreachable from `StartAt` (as
- * `generateDiff` does).
+ * are kept as orphan nodes so they stay visible, also under `catchHandling: 'hide'`
+ * (as in `generateDiff`).
  *
  * @param params.before - The original (base) ASL definition
  * @param params.after  - The new (head) ASL definition
@@ -541,7 +554,11 @@ export function generateMermaidDiff(params: GenerateMermaidDiffParams): MermaidD
     const { added, mergedAsl, modified, removed, unchanged } = diff;
 
     const mergedOptions = mergeOptions(options);
-    const { edges, nodes } = buildDiagramGraph({ definition: mergedAsl, options: mergedOptions });
+    const { edges, nodes } = buildDiagramGraph({
+        definition: mergedAsl,
+        options: mergedOptions,
+        removedContainerIds: diff.removedContainerIds,
+    });
     const plan = mergedOptions.collapse
         ? computeCollapsePlan({ collapse: mergedOptions.collapse, edges, nodes })
         : undefined;

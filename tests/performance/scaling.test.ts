@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import { generateSvg, generateMermaid } from '../../src';
 import { parseAsl } from '../../src/AslParser';
 import { computeCollapsePlan } from '../../src/graph';
+import { buildIdResolver } from '../../src/graph/scopeIds';
 import { findRejoiningCatchEdges, selectContainerEndLinks } from '../../src/layout/containerCatchEdges';
 import { applySubstitutions, resolveIntrinsics } from '../../src/cfn/intrinsics';
 import { evaluateHclLiteral } from '../../src/terraform/hclExpression';
@@ -493,6 +494,37 @@ describe('Fn::Sub substitution scaling', () => {
         const large = timeApply(32000);
 
         expect(large / small).toBeLessThan(8);
+    });
+});
+
+describe('id assignment scaling', () => {
+    // A nested Parallel `P` with N branches, and N root states that each occupy a marker of
+    // the next id `P` tries: P, P__2, P__3, ... Building all N markers for every id tried
+    // was quadratic, and ASL files are untrusted input to the Action.
+    function buildMarkerCollisions(size: number): AslDefinition {
+        const pass: AslState = { End: true, Type: 'Pass' };
+        const parallel = (branches: AslDefinition[]): AslState => ({ Branches: branches, End: true, Type: 'Parallel' });
+        const inner = parallel(Array.from({ length: size }, () => ({ StartAt: 'Y', States: { Y: pass } })));
+        const states: Record<string, AslState> = { Root: parallel([{ StartAt: 'P', States: { P: inner } }]) };
+        for (let index = 1; index <= size; index++) {
+            states[`${index === 1 ? 'P' : `P__${index}`}__branch${size - 1}__end`] = pass;
+        }
+        return { StartAt: 'Root', States: states };
+    }
+
+    test('a container whose markers are all taken does not degrade quadratically', () => {
+        const time = (size: number) => {
+            const definition = buildMarkerCollisions(size);
+            return minTimeMs({ fn: () => buildIdResolver({ definition }), runs: 3 });
+        };
+        time(1000);
+
+        const small = Math.max(time(1000), 0.5);
+        const large = time(4000);
+
+        // 4x the input: linear is ~4x and quadratic ~16x.
+        expect(large / small).toBeLessThan(10);
+        expect(buildIdResolver({ definition: buildMarkerCollisions(20) }).idsForName('P')).toEqual(['P__21']);
     });
 });
 

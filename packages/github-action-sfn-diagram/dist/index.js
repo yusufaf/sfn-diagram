@@ -77439,13 +77439,13 @@ function getRetryLabel(retryBlocks) {
 }
 function formatErrorEquals(params) {
   const { fallback: fallback2, value } = params;
-  const names = (Array.isArray(value) ? value : [value]).filter(isNonEmptyString);
+  const names = (Array.isArray(value) ? value : [value]).filter(isNonEmptyString$1);
   return names.length > 0 ? names.join(", ") : fallback2;
 }
 function formatRetryValue(params) {
   const { fallback: fallback2, value } = params;
   if (typeof value === "number") return String(value);
-  if (isNonEmptyString(value)) return elide(value);
+  if (isNonEmptyString$1(value)) return elide(value);
   return fallback2 === void 0 ? void 0 : String(fallback2);
 }
 function getRetryDetail(retryBlocks) {
@@ -77473,7 +77473,7 @@ function getRetryDetail(retryBlocks) {
     const maxDelay = formatRetryValue({ value: retry.MaxDelaySeconds });
     if (maxDelay !== void 0) parts.push(`max delay ${maxDelay}s`);
     const jitter = retry.JitterStrategy;
-    if (isNonEmptyString(jitter) && jitter.toUpperCase() !== "NONE") parts.push(`${elide(jitter.toLowerCase())} jitter`);
+    if (isNonEmptyString$1(jitter) && jitter.toUpperCase() !== "NONE") parts.push(`${elide(jitter.toLowerCase())} jitter`);
     return `${errors}: ${parts.join(", ")}`;
   }).join("; ");
 }
@@ -77505,7 +77505,7 @@ function elide(text, maxLength = MAX_SUB_LABEL_EXPRESSION) {
   return glyphs.length > maxLength ? `${glyphs.slice(0, maxLength - 1).join("")}\u2026` : text;
 }
 var MAX_CAUSE_LABEL = 48;
-function isNonEmptyString(value) {
+function isNonEmptyString$1(value) {
   return typeof value === "string" && value !== "";
 }
 var SUB_LABEL_SEPARATOR = " \xB7 ";
@@ -77526,10 +77526,10 @@ function getWaitDurationLabel(params) {
 }
 function getFailDetailLabel(params) {
   const { literal: literal2, maxLength, path: path2, prefix, queryLanguage } = params;
-  const value = isNonEmptyString(literal2) ? unwrapExpression({
+  const value = isNonEmptyString$1(literal2) ? unwrapExpression({
     queryLanguage,
     value: literal2
-  }) : isNonEmptyString(path2) ? path2 : "";
+  }) : isNonEmptyString$1(path2) ? path2 : "";
   return value === "" ? "" : elide(`${prefix}: ${value}`, maxLength);
 }
 var FAIL_ERROR_PREFIX = "error";
@@ -77556,11 +77556,11 @@ function getFailCauseLabel(params) {
 function getSecondsLabel(params) {
   const { path: path2, prefix, queryLanguage, seconds } = params;
   if (typeof seconds === "number") return `${prefix} ${seconds}s`;
-  if (isNonEmptyString(seconds)) return `${prefix} ${elide(unwrapExpression({
+  if (isNonEmptyString$1(seconds)) return `${prefix} ${elide(unwrapExpression({
     queryLanguage,
     value: seconds
   }))}`;
-  if (isNonEmptyString(path2)) return `${prefix} ${elide(path2)}`;
+  if (isNonEmptyString$1(path2)) return `${prefix} ${elide(path2)}`;
   return "";
 }
 function getTaskTimeoutLabel(params) {
@@ -77574,7 +77574,7 @@ function getTaskTimeoutLabel(params) {
 }
 var INTEGRATION_PATTERN_SUFFIX = /\.(sync(?::2)?|waitForTaskToken)$/;
 function getTaskIntegrationPatternLabel(state2) {
-  if (!isNonEmptyString(state2.Resource)) return "";
+  if (!isNonEmptyString$1(state2.Resource)) return "";
   const match2 = state2.Resource.match(INTEGRATION_PATTERN_SUFFIX);
   if (!match2) return "";
   return match2[1] === "waitForTaskToken" ? "callback" : "sync";
@@ -77598,13 +77598,13 @@ function getToleratedFailureLabel(params) {
     queryLanguage,
     value: count
   }))} failures`);
-  else if (isNonEmptyString(state2.ToleratedFailureCountPath)) parts.push(`${elide(state2.ToleratedFailureCountPath)} failures`);
+  else if (isNonEmptyString$1(state2.ToleratedFailureCountPath)) parts.push(`${elide(state2.ToleratedFailureCountPath)} failures`);
   if (typeof percentage === "number") parts.push(`${percentage}%`);
   else if (typeof percentage === "string") parts.push(`${elide(unwrapExpression({
     queryLanguage,
     value: percentage
   }))}%`);
-  else if (isNonEmptyString(state2.ToleratedFailurePercentagePath)) parts.push(`${elide(state2.ToleratedFailurePercentagePath)}%`);
+  else if (isNonEmptyString$1(state2.ToleratedFailurePercentagePath)) parts.push(`${elide(state2.ToleratedFailurePercentagePath)}%`);
   return parts.length > 0 ? `tolerate ${parts.join(" or ")}` : "";
 }
 var BYTES_PER_KIB = 1024;
@@ -77679,7 +77679,7 @@ function getItemSelectorLabel(params) {
   });
 }
 function getChildExecutionLabel(state2) {
-  return isNonEmptyString(state2.Label) ? `label ${elide(state2.Label)}` : "";
+  return isNonEmptyString$1(state2.Label) ? `label ${elide(state2.Label)}` : "";
 }
 function getNodeSubLabel(params) {
   return getNodeSubLabelParts(params).join(SUB_LABEL_SEPARATOR);
@@ -77998,7 +77998,7 @@ function applyCollapse(params) {
   };
 }
 function applyCatchHandling(params) {
-  const { edges, mode, nodes: nodes5, startStateId } = params;
+  const { edges, mode, nodes: nodes5, removedContainerIds = /* @__PURE__ */ new Map(), startStateId } = params;
   if (mode === "show") return {
     edges,
     nodes: nodes5
@@ -78033,6 +78033,7 @@ function applyCatchHandling(params) {
     const source = nodesById.get(edge.from);
     if (source && MAP_IO_NODE_TYPES.has(source.type) && reachableIds.has(edge.to)) reachableIds.add(edge.from);
   }
+  for (const [removedId, containerId] of removedContainerIds) if (containerId === void 0 || reachableIds.has(containerId)) reachableIds.add(removedId);
   const survivingNodes = nodes5.filter((node) => reachableIds.has(node.id));
   const survivingIds = new Set(survivingNodes.map((node) => node.id));
   return {
@@ -78270,6 +78271,7 @@ function reservedIdsFor(id, definition, name) {
   }
   return reserved;
 }
+var MARKER_ID_PATTERN = /^([\s\S]*)(__(?:branch\d+__end|iterator__end|itemreader|resultwriter))$/;
 function buildIdResolver(params) {
   const { definition } = params;
   const scopesByName = /* @__PURE__ */ new Map();
@@ -78299,21 +78301,36 @@ function buildIdResolver(params) {
   const assigned = /* @__PURE__ */ new Map();
   const idsByName = /* @__PURE__ */ new Map();
   const taken = /* @__PURE__ */ new Set();
+  const markerLikeIds = /* @__PURE__ */ new Map();
   let frontier = [{
     definition,
     scope: ""
   }];
+  const candidateId = (scope, name) => {
+    const safeName = replaceXmlForbiddenChars(name);
+    return (scopesByName.get(safeName)?.size ?? 1) > 1 && scope !== "" ? `${scope}${SCOPE_SEPARATOR}${safeName}` : safeName;
+  };
   while (frontier.length > 0) {
     const next = [];
+    const levelMarkers = /* @__PURE__ */ new Set();
+    for (const { definition: scopeDefinition, scope } of frontier) for (const name of Object.keys(scopeDefinition.States)) for (const marker of reservedIdsFor(candidateId(scope, name), scopeDefinition, name)) levelMarkers.add(marker);
     for (const frame of frontier) {
       const assign = (name) => {
-        const safeName = replaceXmlForbiddenChars(name);
-        const candidate = (scopesByName.get(safeName)?.size ?? 1) > 1 && frame.scope !== "" ? `${frame.scope}${SCOPE_SEPARATOR}${safeName}` : safeName;
+        const candidate = candidateId(frame.scope, name);
+        const ownSuffixes = new Set(reservedIdsFor("", frame.definition, name));
+        const isFree = (id2) => !taken.has(id2) && !levelMarkers.has(id2) && !markerLikeIds.get(id2)?.some((suffix) => ownSuffixes.has(suffix));
         let id = candidate;
-        for (let suffix = 2; taken.has(id); suffix++) id = `${candidate}${SCOPE_SEPARATOR}${suffix}`;
+        for (let suffix = 2; !isFree(id); suffix++) id = `${candidate}${SCOPE_SEPARATOR}${suffix}`;
         assigned.set(assignmentKey(frame.scope, name), id);
         idsByName.set(name, [...idsByName.get(name) ?? [], id]);
         taken.add(id);
+        const markerMatch = MARKER_ID_PATTERN.exec(id);
+        if (markerMatch) {
+          const [, containerId, suffix] = markerMatch;
+          const suffixes = markerLikeIds.get(containerId);
+          if (suffixes) suffixes.push(suffix);
+          else markerLikeIds.set(containerId, [suffix]);
+        }
         return id;
       };
       const isClean = (name) => replaceXmlForbiddenChars(name) === name;
@@ -79596,7 +79613,7 @@ var MermaidRenderer = class {
   }
 };
 function buildDiagramGraph(params) {
-  const { definition, options } = params;
+  const { definition, options, removedContainerIds } = params;
   const parsed = parseAsl({
     definition,
     options
@@ -79605,6 +79622,7 @@ function buildDiagramGraph(params) {
     edges: parsed.edges,
     mode: options.catchHandling,
     nodes: parsed.nodes,
+    removedContainerIds,
     startStateId: parsed.startId
   });
   return {
@@ -79764,6 +79782,7 @@ function computeStateDiff(beforeAsl, afterAsl) {
   const ownChanges = [];
   const removed = [];
   const unchanged = [];
+  const removedContainerIds = /* @__PURE__ */ new Map();
   const removedStates = {};
   const buckets = {
     added,
@@ -79775,7 +79794,11 @@ function computeStateDiff(beforeAsl, afterAsl) {
     const id = resolver.resolve(scopeFor(steps), name);
     buckets[status].push(id);
     if (ownChange) ownChanges.push(id);
-    if (removedState) removedStates[id] = removedState;
+    if (removedState) {
+      const container = steps.at(-1);
+      removedContainerIds.set(id, container && resolver.resolve(scopeFor(steps.slice(0, -1)), container.containerName));
+      removedStates[id] = removedState;
+    }
   }
   return {
     added,
@@ -79783,6 +79806,7 @@ function computeStateDiff(beforeAsl, afterAsl) {
     modified,
     ownChanges,
     removed,
+    removedContainerIds,
     removedStates,
     unchanged
   };
@@ -79831,7 +79855,8 @@ function generateMermaidDiff(params) {
   const mergedOptions = mergeOptions(options);
   const { edges, nodes: nodes5 } = buildDiagramGraph({
     definition: mergedAsl,
-    options: mergedOptions
+    options: mergedOptions,
+    removedContainerIds: diff.removedContainerIds
   });
   const { nodeAnnotations, statusByNodeId } = computeDiffStyling({
     diff,
@@ -79886,6 +79911,12 @@ var WAIT_DURATION_FIELDS = [
   "TimestampPath"
 ];
 var FAIL_EXCLUSIVE_FIELDS = [["Error", "ErrorPath"], ["Cause", "CausePath"]];
+var RETRY_NUMBER_FIELDS = [
+  "BackoffRate",
+  "IntervalSeconds",
+  "MaxAttempts",
+  "MaxDelaySeconds"
+];
 var MAX_STATE_NAME_LENGTH = 80;
 var JSONPATH_ONLY_FIELDS = [
   "CausePath",
@@ -79948,6 +79979,52 @@ function transitionTargets(state2) {
   }
   return targets;
 }
+var isNonEmptyString = (value) => typeof value === "string" && value !== "";
+var isPlaceholder = (value) => typeof value === "string" && /\$\{|<[^<>]+>/.test(value);
+function findRetryCatchFaults(params) {
+  const { entries, field } = params;
+  const faults = [];
+  for (const [index, entry] of entries.entries()) {
+    if (!entry || typeof entry !== "object") continue;
+    const path2 = `/${field}/${index}`;
+    const label = `${field}[${index}]`;
+    if (Array.isArray(entry)) {
+      faults.push({
+        path: path2,
+        text: `${label} must be an object, not an array`
+      });
+      continue;
+    }
+    const { ErrorEquals: errorEquals, ...rest } = entry;
+    if (isPlaceholder(errorEquals)) {
+    } else if (!Array.isArray(errorEquals) || errorEquals.length === 0) faults.push({
+      path: errorEquals === void 0 ? path2 : `${path2}/ErrorEquals`,
+      text: `${label}.ErrorEquals must be a non-empty array of error names`
+    });
+    else for (const [nameIndex, name] of errorEquals.entries()) {
+      if (isNonEmptyString(name)) continue;
+      faults.push({
+        path: `${path2}/ErrorEquals/${nameIndex}`,
+        text: `${label}.ErrorEquals[${nameIndex}] must be a non-empty string`
+      });
+    }
+    if (field === "Catch") continue;
+    for (const numberField of RETRY_NUMBER_FIELDS) {
+      const value = rest[numberField];
+      if (value === void 0 || typeof value === "number" || isNonEmptyString(value)) continue;
+      faults.push({
+        path: `${path2}/${numberField}`,
+        text: `${label}.${numberField} must be a number`
+      });
+    }
+    const jitter = rest.JitterStrategy;
+    if (jitter !== void 0 && jitter !== "FULL" && jitter !== "NONE" && !isPlaceholder(jitter)) faults.push({
+      path: `${path2}/JitterStrategy`,
+      text: `${label}.JitterStrategy must be "FULL" or "NONE"`
+    });
+  }
+  return faults;
+}
 function lintState(context3, diagnostics) {
   const { machineQueryLanguage, pointer, scope, state: state2, stateName } = context3;
   const qualify = (text) => scope === "" ? text : `${scope}: ${text}`;
@@ -79981,6 +80058,15 @@ function lintState(context3, diagnostics) {
     message: `State "${stateName}" (Type: ${stateType}) does not support ${field}; only Task, Parallel and Map do`,
     path: `${pointer}/${field}`,
     severity: "error"
+  });
+  else if (Array.isArray(state2[field])) for (const { path: path2, text } of findRetryCatchFaults({
+    entries: state2[field],
+    field
+  })) push({
+    code: field === "Retry" ? "invalid-retry-field" : "invalid-catch-field",
+    message: `State "${stateName}": ${text}`,
+    path: `${pointer}${path2}`,
+    severity: "warning"
   });
   if (stateType === "Choice" && (state2.Choices === void 0 || Array.isArray(state2.Choices) && state2.Choices.length === 0)) push({
     code: "choice-without-choices",
@@ -80379,7 +80465,7 @@ function walkExecutionHistory(params) {
     const result = ensure2(frame.name);
     result.attempts -= frame.retiredAttempts ?? 0;
     withdrawOutcome(frame.name, frame.retiredStatus ?? "failed");
-    frame.failures = Math.max(frame.failures, 1);
+    frame.failures = frame.retiredAttempts ?? 1;
     frame.lastOutcome = void 0;
     frame.failureClosed = false;
     frame.failureCounted = false;
@@ -80449,11 +80535,12 @@ function walkExecutionHistory(params) {
     stampChildCount(frame, entry);
     frame.openEntryIndex = void 0;
   };
+  const attemptsMade = (frame) => Math.max(frame.failures + (frame.openEntryIndex === void 0 ? 0 : 1), 1);
   const closeUnfinished = (frame, ms, status, fallbackError, cause) => {
     const result = ensure2(frame.name);
     contribute(frame.name, status);
-    result.attempts += Math.max(frame.failures, 1);
-    frame.retiredAttempts = Math.max(frame.failures, 1);
+    frame.retiredAttempts = attemptsMade(frame);
+    result.attempts += frame.retiredAttempts;
     frame.retiredMs = ms;
     frame.retiredStatus = status;
     if (frame.enteredEventId !== void 0) retired.add(frame);
@@ -80648,7 +80735,7 @@ function walkExecutionHistory(params) {
   for (const frame of openStack) {
     const result = ensure2(frame.name);
     contribute(frame.name, "running");
-    result.attempts += Math.max(frame.failures, 1);
+    result.attempts += attemptsMade(frame);
     if (frame.openEntryIndex !== void 0) stampChildCount(frame, entries[frame.openEntryIndex]);
   }
   return {

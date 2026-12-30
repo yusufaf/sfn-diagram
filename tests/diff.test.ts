@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { generateDiff, generateMermaid, generateMermaidDiff } from '../src/index'
+import { generateHtml } from '../src/html'
 import { computeContainerChangeAnnotations } from '../src/diff'
 import type { AslDefinition } from '../src/types'
 
@@ -184,6 +185,77 @@ describe('computeContainerChangeAnnotations', () => {
         expect(result.nodeOverrides).toEqual({})
     })
 })
+
+describe('a diff with catch branches hidden (#562)', () => {
+    const handled = [{ ErrorEquals: ['States.ALL'], Next: 'Handler' }];
+    const before: AslDefinition = {
+        StartAt: 'A',
+        States: {
+            A: { Next: 'Old', Type: 'Pass' },
+            Old: { Next: 'OldFan', Type: 'Pass' },
+            OldFan: {
+                Branches: [{ StartAt: 'Z', States: { Z: { End: true, Type: 'Pass' } } }],
+                Next: 'Fan',
+                Type: 'Parallel',
+            },
+            Fan: {
+                Branches: [
+                    { StartAt: 'X', States: { OldInFan: { End: true, Type: 'Pass' }, X: { Next: 'OldInFan', Type: 'Pass' } } },
+                ],
+                Catch: handled,
+                End: true,
+                Type: 'Parallel',
+            },
+            Handler: {
+                Branches: [
+                    { StartAt: 'Y', States: { OldInHandler: { End: true, Type: 'Pass' }, Y: { Next: 'OldInHandler', Type: 'Pass' } } },
+                ],
+                End: true,
+                Type: 'Parallel',
+            },
+        },
+    };
+    const after: AslDefinition = {
+        StartAt: 'A',
+        States: {
+            A: { Next: 'Fan', Type: 'Pass' },
+            Fan: {
+                Branches: [{ StartAt: 'X', States: { X: { End: true, Type: 'Pass' } } }],
+                Catch: handled,
+                End: true,
+                Type: 'Parallel',
+            },
+            Handler: {
+                Branches: [{ StartAt: 'Y', States: { Y: { End: true, Type: 'Pass' } } }],
+                End: true,
+                Type: 'Parallel',
+            },
+        },
+    };
+    const kept = ['Old', 'OldFan', 'OldInFan'];
+    const dropped = ['Handler', 'OldInHandler'];
+
+    it('generateDiff keeps the removed states', () => {
+        const { svg } = generateDiff({ after, before, catchHandling: 'hide' });
+
+        for (const id of kept) expect(svg, id).toContain(`data-state-id="${id}"`);
+        for (const id of dropped) expect(svg, id).not.toContain(`data-state-id="${id}"`);
+    });
+
+    it('generateMermaidDiff keeps the removed states', () => {
+        const { code } = generateMermaidDiff({ after, before, catchHandling: 'hide' });
+
+        for (const id of kept) expect(code, id).toMatch(new RegExp(`\\b${id}\\b`));
+        for (const id of dropped) expect(code, id).not.toMatch(new RegExp(`\\b${id}\\b`));
+    });
+
+    it('generateHtml keeps the removed states', () => {
+        const { html } = generateHtml({ aslDefinition: after, catchHandling: 'hide', collapse: false, diff: { before } });
+
+        for (const id of kept) expect(html, id).toContain(`data-state-id="${id}"`);
+        for (const id of dropped) expect(html, id).not.toContain(`data-state-id="${id}"`);
+    });
+});
 
 describe('generateDiff with collapse', () => {
     const containerBaseAsl: AslDefinition = {

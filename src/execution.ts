@@ -594,7 +594,7 @@ function walkExecutionHistory(params: {
         const result = ensure(frame.name);
         result.attempts -= frame.retiredAttempts ?? 0;
         withdrawOutcome(frame.name, frame.retiredStatus ?? 'failed');
-        frame.failures = Math.max(frame.failures, 1);
+        frame.failures = frame.retiredAttempts ?? 1;
         frame.lastOutcome = undefined;
         frame.failureClosed = false;
         frame.failureCounted = false;
@@ -719,6 +719,13 @@ function walkExecutionHistory(params: {
         frame.openEntryIndex = undefined;
     };
 
+    /**
+     * Attempts a frame that never exited has made: its failed tries, plus the one still
+     * open. A Retry stopped mid-attempt has an open entry that never became a failure.
+     */
+    const attemptsMade = (frame: OpenFrame): number =>
+        Math.max(frame.failures + (frame.openEntryIndex === undefined ? 0 : 1), 1);
+
     /** Fold a frame that never exited into its result as a failed or an aborted run. */
     const closeUnfinished = (
         frame: OpenFrame,
@@ -729,8 +736,8 @@ function walkExecutionHistory(params: {
     ): void => {
         const result = ensure(frame.name);
         contribute(frame.name, status);
-        result.attempts += Math.max(frame.failures, 1);
-        frame.retiredAttempts = Math.max(frame.failures, 1);
+        frame.retiredAttempts = attemptsMade(frame);
+        result.attempts += frame.retiredAttempts;
         frame.retiredMs = ms;
         frame.retiredStatus = status;
         if (frame.enteredEventId !== undefined) retired.add(frame);
@@ -1079,8 +1086,8 @@ function walkExecutionHistory(params: {
                       : 'timedOut';
             const execError = extractError(event);
             // Any state still open when the execution ends: `aborted` if the run was
-            // stopped, otherwise `failed`. Add this entry's attempts (failed tries, at
-            // least one) to any prior completed iterations of the same state.
+            // stopped, otherwise `failed`. Add this entry's attempts (failed tries plus an
+            // open one, at least one) to any prior completed iterations of the same state.
             const unfinishedStatus =
                 type === ('ExecutionAborted' satisfies KnownHistoryEventType) ? 'aborted' : 'failed';
             // Spread over whichever states were still open, so - like a container's
@@ -1106,7 +1113,7 @@ function walkExecutionHistory(params: {
     for (const frame of openStack) {
         const result = ensure(frame.name);
         contribute(frame.name, 'running');
-        result.attempts += Math.max(frame.failures, 1);
+        result.attempts += attemptsMade(frame);
         // Their entries stay open - no `exitedMs`, still `running` - but a container
         // has already started whatever branches or iterations it is waiting on.
         if (frame.openEntryIndex !== undefined) {

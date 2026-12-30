@@ -90,6 +90,9 @@ function reservedIdsFor(id: string, definition: AslDefinition, name: string): st
     return reserved;
 }
 
+/** An id shaped like a marker or satellite: the container id it would belong to, then the suffix. */
+const MARKER_ID_PATTERN = /^([\s\S]*)(__(?:branch\d+__end|iterator__end|itemreader|resultwriter))$/;
+
 /**
  * Index a definition's state names and hand back a resolver that turns each one into a
  * node id, unique across the whole graph.
@@ -118,8 +121,8 @@ function reservedIdsFor(id: string, definition: AslDefinition, name: string): st
  * one scope the name that needed no sanitizing keeps the plain id.
  *
  * Scopes are indexed outermost-first, so a nested id is only ever built from an already
- * resolved container id, and every marker a level reserves is taken before the next
- * level's names are assigned.
+ * resolved container id, and every marker a level reserves is set aside before any name
+ * of that level is assigned.
  *
  * @param params - Object parameters
  * @param params.definition - The ASL definition whose scopes are being indexed
@@ -177,28 +180,62 @@ export function buildIdResolver(params: BuildIdResolverParams): IdResolver {
     // name may itself contain the separator, so they cannot be split back apart.
     const idsByName = new Map<string, string[]>();
     const taken = new Set<string>();
+    // State ids shaped like a marker, as container id -> marker suffixes. Looking a
+    // container up here costs the same however many branches it has; building all of its
+    // markers for every id it tries is quadratic on a crafted definition.
+    const markerLikeIds = new Map<string, string[]>();
     let frontier: Array<{ definition: AslDefinition; scope: ScopePath }> = [
         { definition, scope: '' },
     ];
 
+    /** The id a state gets unless something else already has it: rules 1 and 2. */
+    const candidateId = (scope: ScopePath, name: string): string => {
+        const safeName = replaceXmlForbiddenChars(name);
+        const collides = (scopesByName.get(safeName)?.size ?? 1) > 1;
+        return collides && scope !== '' ? `${scope}${SCOPE_SEPARATOR}${safeName}` : safeName;
+    };
+
     while (frontier.length > 0) {
         const next: Array<{ definition: AslDefinition; scope: ScopePath }> = [];
 
+        // The markers this level's containers get if they keep their candidate ids. No
+        // state may take one of them: a container's name can be exactly the marker of a
+        // container that is only assigned after it.
+        const levelMarkers = new Set<string>();
+        for (const { definition: scopeDefinition, scope } of frontier) {
+            for (const name of Object.keys(scopeDefinition.States)) {
+                for (const marker of reservedIdsFor(candidateId(scope, name), scopeDefinition, name)) {
+                    levelMarkers.add(marker);
+                }
+            }
+        }
+
         for (const frame of frontier) {
             const assign = (name: string): string => {
-                const safeName = replaceXmlForbiddenChars(name);
-                const collides = (scopesByName.get(safeName)?.size ?? 1) > 1;
-                const candidate =
-                    collides && frame.scope !== '' ? `${frame.scope}${SCOPE_SEPARATOR}${safeName}` : safeName;
+                const candidate = candidateId(frame.scope, name);
+                const ownSuffixes = new Set(reservedIdsFor('', frame.definition, name));
+                // A container also moves aside when one of its markers is taken, since the
+                // extractor builds those from the container's id and cannot change them.
+                const isFree = (id: string): boolean =>
+                    !taken.has(id) &&
+                    !levelMarkers.has(id) &&
+                    !markerLikeIds.get(id)?.some((suffix) => ownSuffixes.has(suffix));
 
                 let id = candidate;
-                for (let suffix = 2; taken.has(id); suffix++) {
+                for (let suffix = 2; !isFree(id); suffix++) {
                     id = `${candidate}${SCOPE_SEPARATOR}${suffix}`;
                 }
 
                 assigned.set(assignmentKey(frame.scope, name), id);
                 idsByName.set(name, [...(idsByName.get(name) ?? []), id]);
                 taken.add(id);
+                const markerMatch = MARKER_ID_PATTERN.exec(id);
+                if (markerMatch) {
+                    const [, containerId, suffix] = markerMatch;
+                    const suffixes = markerLikeIds.get(containerId);
+                    if (suffixes) suffixes.push(suffix);
+                    else markerLikeIds.set(containerId, [suffix]);
+                }
                 return id;
             };
 

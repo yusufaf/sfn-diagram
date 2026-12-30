@@ -497,10 +497,14 @@ export type LintCode =
     | 'end-with-next'
     /** A Fail state sets both `Error` and `ErrorPath`, or both `Cause` and `CausePath`. */
     | 'fail-conflicting-fields'
+    /** A `Catch[]` entry is an array, or its `ErrorEquals` is mistyped. */
+    | 'invalid-catch-field'
     /** A field has the wrong type (`Next` not a string, `Choices` not an array, …). */
     | 'invalid-field'
     /** The definition string is not valid JSON. */
     | 'invalid-json'
+    /** A `Retry[]` entry is an array, or one of its fields is mistyped. */
+    | 'invalid-retry-field'
     /** A state's `Type` is missing or not one of the eight ASL state types. */
     | 'invalid-state-type'
     /** The definition or a nested scope is not an object, or lacks `StartAt` / `States`. */
