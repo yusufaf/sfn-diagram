@@ -587,8 +587,10 @@ and runs straight after, so two renders cannot race on one output file.
 
 A file is invalid for a moment every time you save it, so a failed render prints and
 the watch continues. A deleted file is not an error either — the next pass re-expands
-the globs and carries on with whatever is still there. A path that cannot be watched at
-all is reported and skipped rather than ending the run.
+the globs and carries on with whatever is still there. If a file disappears before its
+watch opens, the CLI reports it once and retries. When the file returns, the CLI
+re-renders it or the template that read it. Other errors opening a watch, such as a
+permission error, are reported and that path is skipped.
 
 ### It always exits 0
 

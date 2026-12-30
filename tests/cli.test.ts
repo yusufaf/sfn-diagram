@@ -6449,6 +6449,34 @@ describe('--watch', () => {
         expect(await watching).toBe(0);
     }, 20_000);
 
+    it('recovers a DefinitionUri missing when the watch opened (#774)', async () => {
+        const template = join(tempDir, 'template.yaml');
+        const definition = join(tempDir, 'd.asl.json');
+        const output = join(tempDir, 'out.svg');
+        writeFileSync(template, samTemplate('d.asl.json'), 'utf-8');
+        writeFileSync(definition, passMachine('First'), 'utf-8');
+
+        // This message falls between the first render and opening the watches.
+        stderrSpy.mockImplementation((chunk: unknown) => {
+            const message = String(chunk);
+            errors.push(message);
+            if (message.startsWith('watching ')) rmSync(definition);
+            return true;
+        });
+
+        const watching = run([template, '--watch', '-o', output]);
+        try {
+            await waitFor(() => errors.join('').includes('retrying'));
+            writeFileSync(definition, passMachine('Recreated'), 'utf-8');
+            await waitFor(() => readFileSync(output, 'utf-8').includes('Recreated'));
+            writeFileSync(definition, passMachine('NextSave'), 'utf-8');
+            await waitFor(() => readFileSync(output, 'utf-8').includes('NextSave'));
+        } finally {
+            process.emit('SIGINT');
+            expect(await watching).toBe(0);
+        }
+    }, 35_000);
+
     it('picks up a DefinitionUri file saved after it was read but before its watch opened (#754)', async () => {
         const template = join(tempDir, 'template.yaml');
         /** Save a machine that lints with a warning naming `state`. */

@@ -2621,8 +2621,9 @@ async function runWatch(params: RunWatchParams): Promise<number> {
                 // now; watch it from here on. Targets already watched are skipped.
                 addTargets({ targets: pass.watchTargets });
             },
-            onWatchError: ({ target }) => {
-                process.stderr.write(`  cannot watch ${target}; skipping it\n`);
+            onWatchError: ({ retrying, target }) => {
+                const action = retrying ? 'retrying' : 'skipping it';
+                process.stderr.write(`  cannot watch ${target}; ${action}\n`);
             },
             signal: controller.signal,
             targets,

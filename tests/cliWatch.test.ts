@@ -506,7 +506,77 @@ describe('watchPaths', () => {
             expect(watcher.watched).toEqual(['a.json', 'b.json']);
         });
 
-        it('does not retry a target that could not be watched', async () => {
+        it('retries a missing target without another save and keeps watching it', async () => {
+            vi.useFakeTimers();
+            const watcher = fakeWatcher();
+            const controller = new AbortController();
+            const problems: string[] = [];
+            const seen: string[][] = [];
+            let attempts = 0;
+            const watching = watchPaths({
+                debounceMs: 100,
+                onChange: async ({ addTargets, paths }) => {
+                    seen.push(paths);
+                    addTargets({ targets: ['missing.json'] });
+                },
+                onWatchError: ({ target }) => problems.push(target),
+                signal: controller.signal,
+                targets: ['a.json'],
+                watch: (params) => {
+                    if (params.target === 'missing.json' && ++attempts < 3) {
+                        throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+                    }
+                    return watcher.watch(params);
+                },
+            });
+
+            try {
+                watcher.fire('a.json', 'a.json');
+                await vi.advanceTimersByTimeAsync(100);
+                expect(attempts).toBe(1);
+                await vi.advanceTimersByTimeAsync(5000);
+                expect(watcher.watched).toEqual(['a.json', 'missing.json']);
+                expect(seen).toEqual([['a.json'], ['missing.json']]);
+                expect(problems).toEqual(['missing.json']);
+
+                watcher.fire('missing.json', 'missing.json');
+                await vi.advanceTimersByTimeAsync(100);
+                expect(seen).toHaveLength(3);
+                expect(attempts).toBe(3);
+            } finally {
+                controller.abort();
+                await watching;
+                vi.useRealTimers();
+            }
+            expect(watcher.closed).toEqual(['a.json', 'missing.json']);
+        });
+
+        it('cancels pending retries when aborted', async () => {
+            vi.useFakeTimers();
+            const controller = new AbortController();
+            const watch = vi.fn(() => {
+                throw Object.assign(new Error('gone'), { code: 'ENOENT' });
+            });
+            try {
+                const watching = watchPaths({
+                    debounceMs: 100,
+                    onChange: vi.fn(),
+                    signal: controller.signal,
+                    targets: ['gone.json', 'gone.json'],
+                    watch,
+                });
+                expect(vi.getTimerCount()).toBe(1);
+                controller.abort();
+                await watching;
+                expect(vi.getTimerCount()).toBe(0);
+                expect(watch).toHaveBeenCalledTimes(1);
+            } finally {
+                controller.abort();
+                vi.useRealTimers();
+            }
+        });
+
+        it('does not keep retrying a permission error', async () => {
             const watcher = fakeWatcher();
             const controller = new AbortController();
             const problems: string[] = [];
@@ -520,7 +590,9 @@ describe('watchPaths', () => {
                 signal: controller.signal,
                 targets: ['a.json', 'bad.json'],
                 watch: (params) => {
-                    if (params.target === 'bad.json') throw new Error('ENOENT');
+                    if (params.target === 'bad.json') {
+                        throw Object.assign(new Error('denied'), { code: 'EACCES' });
+                    }
                     return watcher.watch(params);
                 },
             });

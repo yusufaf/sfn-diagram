@@ -146,9 +146,8 @@ function statSyncIsDirectory(target: string): boolean {
 /** What {@link WatchPathsParams.onChange} receives for one burst. */
 export interface WatchChangeParams {
     /**
-     * Watch more targets from now on, such as a file a render has just read. Each target
-     * is tried once: one already watched, or one that could not be watched, is skipped.
-     * Ignored once the signal has aborted.
+     * Watch files a render has just read. Repeated targets share one watcher or
+     * pending retry. Ignored once the signal has aborted.
      */
     addTargets: (params: { targets: string[] }) => void;
     /** The de-duplicated paths that changed. */
@@ -168,15 +167,13 @@ export interface WatchPathsParams {
     /** Called with the de-duplicated paths from one burst. Never called concurrently. */
     onChange: (params: WatchChangeParams) => Promise<void>;
     /**
-     * Called when a target cannot be watched at all, instead of failing the run: a
-     * path can vanish between being expanded and being watched, and losing the whole
-     * watch over one of them would be worse than skipping it.
+     * Report a missing target once while retrying, or a failure that ends its watch.
      */
-    onWatchError?: (params: { error: unknown; target: string }) => void;
+    onWatchError?: (params: { error: unknown; retrying: boolean; target: string }) => void;
     /** Aborted to stop watching and close every watcher. */
     signal: AbortSignal;
     /**
-     * Schedules the debounced run. Injected so tests need no real timer; the default
+     * Schedules a debounce or retry. Injected so tests need no real timer; the default
      * is `setTimeout`. Returns a function that cancels the pending run.
      */
     schedule?: (run: () => void, ms: number) => () => void;
@@ -261,8 +258,8 @@ export async function watchPaths(params: WatchPathsParams): Promise<void> {
             });
     };
 
-    /** Every target ever tried, so one added again (or one that failed) is not retried. */
     const attempted = new Set<string>();
+    const retries = new Map<string, () => void>();
     const watchTarget = (target: string): void => {
         if (attempted.has(target)) return;
         attempted.add(target);
@@ -272,13 +269,27 @@ export async function watchPaths(params: WatchPathsParams): Promise<void> {
             scheduled.cancel?.();
             scheduled.cancel = schedule(flush, debounceMs);
         };
-        try {
-            handles.push(watch({ onEvent, target }));
-        } catch (error) {
-            onWatchError?.({ error, target });
-            return;
-        }
-        if (hasChanged?.({ target })) onEvent({ path: target });
+        const open = (delayMs: number): void => {
+            try {
+                handles.push(watch({ onEvent, target }));
+            } catch (error) {
+                const code = (error as NodeJS.ErrnoException | null)?.code;
+                const retrying = code === 'ENOENT' || code === 'ENOTDIR';
+                if (!retrying || delayMs === 0) onWatchError?.({ error, retrying, target });
+                if (retrying && !signal.aborted) {
+                    // A build may remove a definition for longer than a single save.
+                    const nextMs = delayMs === 0 ? 250 : Math.min(delayMs * 2, 5000);
+                    retries.set(target, schedule(() => {
+                        retries.delete(target);
+                        if (!signal.aborted) open(nextMs);
+                    }, nextMs));
+                }
+                return;
+            }
+            // Recreating a file before its watcher opened produced no event.
+            if (delayMs > 0 || hasChanged?.({ target })) onEvent({ path: target });
+        };
+        open(0);
     };
     const addTargets = (params: { targets: string[] }): void => {
         // The handles are closed once the signal aborts, so a watch opened after that
@@ -298,6 +309,7 @@ export async function watchPaths(params: WatchPathsParams): Promise<void> {
     });
 
     scheduled.cancel?.();
+    for (const cancel of retries.values()) cancel();
     for (const handle of handles) handle.close();
     // Let a render that was already in flight finish writing before returning, so the
     // last file on disk is a complete one.
@@ -305,9 +317,9 @@ export async function watchPaths(params: WatchPathsParams): Promise<void> {
 }
 
 /**
- * The default debounce: a plain `setTimeout`.
+ * The default scheduler: a plain `setTimeout`.
  *
- * @param run - The debounced action.
+ * @param run - The scheduled action.
  * @param ms - How long to wait.
  *
  * @returns A function that cancels the pending run.
