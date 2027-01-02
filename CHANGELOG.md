@@ -5,6 +5,28 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.4.0](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.3.4...sfn-diagram-v2.4.0) (2027-01-02)
+
+
+### Features
+
+* **lint:** warn about mistyped Retry and Catch fields ([#763](https://github.com/yusufaf/sfn-diagram/issues/763)) ([84d6fc5](https://github.com/yusufaf/sfn-diagram/commit/84d6fc5d52a0248e5f07124ba436dd996e41055e))
+
+
+### Bug Fixes
+
+* **cli:** match watched paths by case-insensitive key on Windows ([#779](https://github.com/yusufaf/sfn-diagram/issues/779)) ([2d81a9e](https://github.com/yusufaf/sfn-diagram/commit/2d81a9ea15815f0e25bb623793e659b9c12db9b6))
+* **cli:** pick up a save made while --watch opens a new file ([#771](https://github.com/yusufaf/sfn-diagram/issues/771)) ([7ae370e](https://github.com/yusufaf/sfn-diagram/commit/7ae370edb7563ae37ef219cabe21989d0e4d2e53))
+* **cli:** pick up DefinitionUri saves during glob watch startup ([#780](https://github.com/yusufaf/sfn-diagram/issues/780)) ([d2069a4](https://github.com/yusufaf/sfn-diagram/commit/d2069a4129c2e2fca8e59f3fd97555ad1ac83d8e))
+* **cli:** pick up saves made while file watches open ([#776](https://github.com/yusufaf/sfn-diagram/issues/776)) ([a23015f](https://github.com/yusufaf/sfn-diagram/commit/a23015ff5f3cc77b397c3bd685b425db66719086))
+* **cli:** retry missing watch targets after a file is recreated ([#775](https://github.com/yusufaf/sfn-diagram/issues/775)) ([00392ca](https://github.com/yusufaf/sfn-diagram/commit/00392ca10252d356c79c11c783b5b6eed2a168f7))
+* **deps:** patch cross-spawn, glob and minimatch advisories ([#750](https://github.com/yusufaf/sfn-diagram/issues/750)) ([83c928c](https://github.com/yusufaf/sfn-diagram/commit/83c928c79e4241eba47be9fd1e699157488cb17b))
+* **diff:** keep removed states visible under hide-catch ([#761](https://github.com/yusufaf/sfn-diagram/issues/761)) ([553ff78](https://github.com/yusufaf/sfn-diagram/commit/553ff78c5cda8b71dd91965089cc13fba72fab4f))
+* **execution:** count an aborted Retry attempt in a state's attempts ([#760](https://github.com/yusufaf/sfn-diagram/issues/760)) ([e08cf5b](https://github.com/yusufaf/sfn-diagram/commit/e08cf5b4f7675571ea3e931291f99085733c9ae9))
+* **graph:** reserve container markers before assigning ids ([#762](https://github.com/yusufaf/sfn-diagram/issues/762)) ([a869741](https://github.com/yusufaf/sfn-diagram/commit/a8697412bf14597be3c9112200a512027daf2ae6))
+* **layout:** rank what follows a container after its Fail states ([#755](https://github.com/yusufaf/sfn-diagram/issues/755)) ([4bb1806](https://github.com/yusufaf/sfn-diagram/commit/4bb180623ed9ae4717e2ae270ad1986a95769413))
+* **png:** probe the font paths of Fedora and Arch on linux ([#764](https://github.com/yusufaf/sfn-diagram/issues/764)) ([16455e4](https://github.com/yusufaf/sfn-diagram/commit/16455e4c67698c4cef131a095dd96bbcaa3fb040))
+
 ## [2.3.4](https://github.com/yusufaf/sfn-diagram/compare/sfn-diagram-v2.3.3...sfn-diagram-v2.3.4) (2026-12-22)
 
 
