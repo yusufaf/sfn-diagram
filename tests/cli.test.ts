@@ -6800,6 +6800,78 @@ describe('--watch', () => {
         }
     });
 
+    it.each(['template', 'asset', 'manifest', 'unchanged'])(
+        'catches a CDK assembly save during watch startup: %s (#781)',
+        async (kind) => {
+            const assembly = join(tempDir, 'cdk.out');
+            cpSync(join(__dirname, 'fixtures', 'cfn', 'cdk-assembly'), assembly, {
+                recursive: true,
+            });
+            const template = join(assembly, 'OrdersStack.template.json');
+            const definition = join(
+                assembly,
+                'asset.b502d3a21cd09117c68f92b20f2ad7dde4efe1384ab742cce0e6f29f2a353b08.json',
+            );
+            const manifest = join(assembly, 'manifest.json');
+            const output = join(assembly, 'out.svg');
+            const templateText = readFileSync(template, 'utf-8');
+            const resource = kind === 'asset' ? 'OrdersStack/Refund' : 'OrdersStack/OrderWorkflow';
+            if (kind === 'template') {
+                saveBeforeWatch(() => writeFileSync(template, templateText.replaceAll('P1', 'SavedState')));
+            } else if (kind === 'asset') {
+                saveBeforeWatch(() => writeFileSync(definition, passMachine('SavedState')));
+            } else if (kind === 'manifest') {
+                writeFileSync(join(assembly, 'renamed.template.json'), templateText.replaceAll('P1', 'SavedState'));
+                saveBeforeWatch(() =>
+                    writeFileSync(
+                        manifest,
+                        readFileSync(manifest, 'utf-8').replace('OrdersStack.template.json', 'renamed.template.json'),
+                    ),
+                );
+            }
+            const watch = vi.fn<cliWatch.WatchFactory>(() => ({ close: vi.fn() }));
+            const factory = vi.spyOn(cliWatch, 'createFsWatchFactory').mockReturnValue(watch);
+            vi.useFakeTimers();
+            const watching = run([assembly, '--resource', resource, '--watch', '-o', output]);
+            try {
+                await vi.advanceTimersByTimeAsync(500);
+                expect(watch).toHaveBeenCalledTimes(1);
+                expect(readFileSync(output, 'utf-8')).toContain(kind === 'unchanged' ? 'P1' : 'SavedState');
+                expect(errors.filter((line) => line.endsWith(' changed\n'))).toEqual(
+                    kind === 'unchanged' ? [] : [
+                        `  ${kind === 'template' ? template : kind === 'asset' ? definition : manifest} changed\n`,
+                    ],
+                );
+
+                // The catch-up write is inside the watched assembly. Ignore that
+                // output event, but still render a normal subsequent template save.
+                const { onEvent } = watch.mock.calls[0][0];
+                const edited = kind === 'asset' ? definition : kind === 'manifest'
+                    ? join(assembly, 'renamed.template.json') : template;
+                if (kind === 'asset') {
+                    writeFileSync(edited, passMachine('LaterState'));
+                } else {
+                    writeFileSync(edited, readFileSync(edited, 'utf-8').replaceAll(
+                        kind === 'unchanged' ? 'P1' : 'SavedState',
+                        'LaterState',
+                    ));
+                }
+                onEvent({ path: output });
+                await vi.advanceTimersByTimeAsync(500);
+                expect(readFileSync(output, 'utf-8')).not.toContain('LaterState');
+
+                onEvent({ path: edited });
+                await vi.advanceTimersByTimeAsync(500);
+                expect(readFileSync(output, 'utf-8')).toContain('LaterState');
+            } finally {
+                factory.mockRestore();
+                vi.useRealTimers();
+                process.emit('SIGINT');
+                expect(await watching).toBe(0);
+            }
+        },
+    );
+
     it('re-renders a SAM template when its DefinitionUri file changes', async () => {
         const template = join(tempDir, 'template.yaml');
         const definition = join(tempDir, 'statemachine', 'order.asl.json');

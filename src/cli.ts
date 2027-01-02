@@ -2588,7 +2588,7 @@ async function runWatch(params: RunWatchParams): Promise<number> {
     const templateFileReaders = new Map<string, Set<string | null>>();
     /**
      * Keep the first text in case a shared file changes between two templates' reads.
-     * Both snapshot maps use native absolute paths. The glob startup check reopens them,
+     * Both snapshot maps use native absolute paths. The directory startup check reopens them,
      * and converting a literal backslash to a slash on POSIX would name a different file.
      */
     const templateFileTexts = new Map<string, string>();
@@ -2624,11 +2624,14 @@ async function runWatch(params: RunWatchParams): Promise<number> {
         args,
         cache,
         onTemplateFileRead: recordRead,
-        watchOutputs: globRoots.length > 0 ? outputs : undefined,
+        watchOutputs: outputs,
     };
     const first = await renderResolvedBatch({
         ...batch,
         only: null,
+        onAssemblyFileRead: ({ path, text }) => {
+            if (!templateFileTexts.has(path)) templateFileTexts.set(path, text);
+        },
         readText: (path) => {
             const text = readTextFile(path);
             const key = resolve(path);
@@ -2691,9 +2694,11 @@ async function runWatch(params: RunWatchParams): Promise<number> {
             signal: controller.signal,
             targets,
             watch: ({ onEvent, target }) => {
-                if (!globRoots.includes(target)) return watch({ onEvent, target });
+                if (!globRoots.includes(target) && !isDirectory(target)) {
+                    return watch({ onEvent, target });
+                }
                 const handle = watch({
-                    // A catch-up write inside the glob root would trigger itself forever.
+                    // A catch-up write inside the watched directory would trigger itself forever.
                     onEvent: ({ path }) => {
                         if (outputs.size === 0 || !outputs.has(watchOutputKey(path))) {
                             onEvent({ path });
@@ -2701,10 +2706,10 @@ async function runWatch(params: RunWatchParams): Promise<number> {
                     },
                     target,
                 });
-                // A recursive watch never opens a separate watch for each match.
+                // A recursive watch never opens a separate watch for each covered file.
                 // Report the changed files, not the root, to keep the batch selective.
                 const roots = [resolve(target)];
-                // A template's DefinitionUri can be covered by this root too, and
+                // A template's DefinitionUri or a CDK assembly read can be covered too, and
                 // the same file can also be a direct input. Check it only once.
                 const files = new Set([...startupReads.keys(), ...templateFileTexts.keys()]);
                 for (const file of files) {
@@ -2946,6 +2951,8 @@ interface RenderResolvedBatchParams {
      * `--watch` calls this once per pass, and a cache per pass would never hit.
      */
     cache: LayoutCache;
+    /** The first --watch pass also records the files read during CDK expansion. */
+    onAssemblyFileRead?: (read: { path: string; text: string }) => void;
     /** Passed to every render: see {@link RenderOneInputParams.onTemplateFileRead}. */
     onTemplateFileRead: ((read: TemplateFileRead) => void) | null;
     /**
@@ -3201,7 +3208,11 @@ async function renderResolvedBatch(
                 // A directory that is not a cloud assembly stays a plain path and fails
                 // on its own, so one stray directory doesn't stop the rest of a batch.
                 const machines = isDirectory(path)
-                    ? expandCloudAssembly({ directory: path, resource: args.resource })
+                    ? expandCloudAssembly({
+                          directory: path,
+                          onRead: params.onAssemblyFileRead,
+                          resource: args.resource,
+                      })
                     : null;
                 if (machines === null) {
                     sources.push({ kind: 'file', path });
