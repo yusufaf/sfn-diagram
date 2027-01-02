@@ -2587,14 +2587,13 @@ async function runWatch(params: RunWatchParams): Promise<number> {
     /** Which inputs' templates read each file, keyed by {@link watchPathKey}. */
     const templateFileReaders = new Map<string, Set<string | null>>();
     /**
-     * What each of those files held when it was first read, by absolute posix path. A file is
-     * watched right after the pass that first reads it, and two templates may share it: with
-     * the latest text instead, a save between their reads would leave the first one stale.
+     * Keep the first text in case a shared file changes between two templates' reads.
+     * Both snapshot maps use native absolute paths. The glob startup check reopens them,
+     * and converting a literal backslash to a slash on POSIX would name a different file.
      */
     const templateFileTexts = new Map<string, string>();
     const recordRead = ({ path, readBy, text }: TemplateFileRead): void => {
-        const textKey = toPosix(path);
-        if (!templateFileTexts.has(textKey)) templateFileTexts.set(textKey, text);
+        if (!templateFileTexts.has(path)) templateFileTexts.set(path, text);
         const readersKey = watchPathKey(path);
         const readers = templateFileReaders.get(readersKey) ?? new Set<string | null>();
         readers.add(readBy);
@@ -2606,10 +2605,9 @@ async function runWatch(params: RunWatchParams): Promise<number> {
     /** Compare contents after opening the watch: two saves can share a timestamp. */
     const hasChangedSinceRead = ({ target }: { target: string }): boolean => {
         const path = resolve(target);
-        const key = toPosix(path);
-        const direct = startupReads.get(key);
-        startupReads.delete(key);
-        const firstText = templateFileTexts.get(key);
+        const direct = startupReads.get(path);
+        startupReads.delete(path);
+        const firstText = templateFileTexts.get(path);
         try {
             if (direct !== undefined && readTextFile(direct.path) !== direct.text) return true;
             if (firstText === undefined) return false;
@@ -2633,7 +2631,7 @@ async function runWatch(params: RunWatchParams): Promise<number> {
         only: null,
         readText: (path) => {
             const text = readTextFile(path);
-            const key = toPosix(resolve(path));
+            const key = resolve(path);
             if (!startupReads.has(key)) startupReads.set(key, { path, text });
             return text;
         },
@@ -2706,8 +2704,12 @@ async function runWatch(params: RunWatchParams): Promise<number> {
                 // A recursive watch never opens a separate watch for each match.
                 // Report the changed files, not the root, to keep the batch selective.
                 const roots = [resolve(target)];
-                for (const [file, { path }] of startupReads) {
+                // A template's DefinitionUri can be covered by this root too, and
+                // the same file can also be a direct input. Check it only once.
+                const files = new Set([...startupReads.keys(), ...templateFileTexts.keys()]);
+                for (const file of files) {
                     if (!isUnderAnyRoot({ path: file, roots })) continue;
+                    const path = startupReads.get(file)?.path ?? file;
                     if (hasChangedSinceRead({ target: path })) onEvent({ path });
                 }
                 return handle;

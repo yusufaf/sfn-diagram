@@ -6733,6 +6733,73 @@ describe('--watch', () => {
         expect(await watching).toBe(0);
     }, 20_000);
 
+    it('picks up a DefinitionUri save during glob watch startup (#778)', async () => {
+        const definition = join(tempDir, 'order.asl.json');
+        const output = join(tempDir, 'out.svg');
+        writeFileSync(join(tempDir, 'template.yaml'), samTemplate('order.asl.json'));
+        writeFileSync(definition, passMachine('First'));
+        saveBeforeWatch(() => writeFileSync(definition, passMachine('Second')));
+
+        const watch = vi.fn<cliWatch.WatchFactory>(() => ({ close: vi.fn() }));
+        const factory = vi.spyOn(cliWatch, 'createFsWatchFactory').mockReturnValue(watch);
+        vi.useFakeTimers();
+        const watching = run([join(tempDir, '*.yaml'), '--watch', '-o', output]);
+        try {
+            await vi.advanceTimersByTimeAsync(500);
+            expect(watch).toHaveBeenCalledTimes(1);
+            expect(readFileSync(output, 'utf-8')).toContain('Second');
+
+            // The catch-up write must not trigger another render through the glob.
+            const { onEvent } = watch.mock.calls[0][0];
+            writeFileSync(definition, passMachine('Third'));
+            onEvent({ path: output });
+            await vi.advanceTimersByTimeAsync(500);
+            expect(readFileSync(output, 'utf-8')).toContain('Second');
+
+            onEvent({ path: definition });
+            await vi.advanceTimersByTimeAsync(500);
+            expect(readFileSync(output, 'utf-8')).toContain('Third');
+        } finally {
+            factory.mockRestore();
+            vi.useRealTimers();
+            process.emit('SIGINT');
+            expect(await watching).toBe(0);
+        }
+    });
+
+    it.each(['unchanged', 'saved'])('rechecks the native DefinitionUri path at glob startup: %s (#778)', async (mode) => {
+        const uri = 'Dir\\Order.asl.json';
+        const definition = join(tempDir, uri);
+        const output = join(tempDir, 'out.svg');
+        mkdirSync(join(tempDir, 'Dir'));
+        writeFileSync(join(tempDir, 'template.yaml'), samTemplate(uri));
+        writeFileSync(definition, passMachine('First'));
+        if (process.platform !== 'win32') {
+            // A backslash is a filename character here. Reading the other file
+            // would either invent a change or hide the save to the real one.
+            writeFileSync(join(tempDir, 'Dir', 'Order.asl.json'), passMachine(mode === 'saved' ? 'First' : 'Other'));
+        }
+        if (mode === 'saved') saveBeforeWatch(() => writeFileSync(definition, passMachine('Second')));
+
+        const watch = vi.fn<cliWatch.WatchFactory>(() => ({ close: vi.fn() }));
+        const factory = vi.spyOn(cliWatch, 'createFsWatchFactory').mockReturnValue(watch);
+        vi.useFakeTimers();
+        const watching = run([join(tempDir, '*.yaml'), '--watch', '-o', output]);
+        try {
+            await vi.advanceTimersByTimeAsync(500);
+            expect(watch).toHaveBeenCalledTimes(1);
+            expect(readFileSync(output, 'utf-8')).toContain(mode === 'saved' ? 'Second' : 'First');
+            expect(errors.filter((line) => line.endsWith(' changed\n'))).toEqual(
+                mode === 'saved' ? [`  ${definition} changed\n`] : [],
+            );
+        } finally {
+            factory.mockRestore();
+            vi.useRealTimers();
+            process.emit('SIGINT');
+            expect(await watching).toBe(0);
+        }
+    });
+
     it('re-renders a SAM template when its DefinitionUri file changes', async () => {
         const template = join(tempDir, 'template.yaml');
         const definition = join(tempDir, 'statemachine', 'order.asl.json');
