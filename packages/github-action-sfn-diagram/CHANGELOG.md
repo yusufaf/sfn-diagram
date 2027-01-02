@@ -1,5 +1,19 @@
 # Changelog
 
+## [1.11.0](https://github.com/yusufaf/sfn-diagram/compare/github-action-sfn-diagram-v1.10.1...github-action-sfn-diagram-v1.11.0) (2027-01-02)
+
+
+### Features
+
+* **lint:** warn about mistyped Retry and Catch fields ([#763](https://github.com/yusufaf/sfn-diagram/issues/763)) ([84d6fc5](https://github.com/yusufaf/sfn-diagram/commit/84d6fc5d52a0248e5f07124ba436dd996e41055e))
+
+
+### Bug Fixes
+
+* **diff:** keep removed states visible under hide-catch ([#761](https://github.com/yusufaf/sfn-diagram/issues/761)) ([553ff78](https://github.com/yusufaf/sfn-diagram/commit/553ff78c5cda8b71dd91965089cc13fba72fab4f))
+* **execution:** count an aborted Retry attempt in a state's attempts ([#760](https://github.com/yusufaf/sfn-diagram/issues/760)) ([e08cf5b](https://github.com/yusufaf/sfn-diagram/commit/e08cf5b4f7675571ea3e931291f99085733c9ae9))
+* **graph:** reserve container markers before assigning ids ([#762](https://github.com/yusufaf/sfn-diagram/issues/762)) ([a869741](https://github.com/yusufaf/sfn-diagram/commit/a8697412bf14597be3c9112200a512027daf2ae6))
+
 ## [1.10.1](https://github.com/yusufaf/sfn-diagram/compare/github-action-sfn-diagram-v1.10.0...github-action-sfn-diagram-v1.10.1) (2026-12-13)
 
 
