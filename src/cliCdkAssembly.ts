@@ -77,6 +77,8 @@ export function cloudAssemblyOutputStem(params: CloudAssemblyOutputStemParams): 
 export interface ExpandCloudAssemblyParams {
     /** The directory, as given on the command line. */
     directory: string;
+    /** Reports successful assembly reads for the initial watch snapshot. */
+    onRead?: (read: { path: string; text: string }) => void;
     /** The `--resource` value, which filters the machines, or `null` for all of them. */
     resource: string | null;
 }
@@ -109,9 +111,12 @@ function isMissing(error: unknown): boolean {
 }
 
 /** Reads one file of the assembly with the template reader's size and file-type checks. */
-function readAssemblyFile(absolutePath: string): string {
+function readAssemblyFile(
+    absolutePath: string,
+    onRead: ExpandCloudAssemblyParams['onRead'],
+): string {
     try {
-        return createTemplateFileReader({ templatePath: absolutePath })({ path: absolutePath });
+        return createTemplateFileReader({ templatePath: absolutePath, onRead })({ path: absolutePath });
     } catch (error) {
         throw new CliInputError((error as Error).message, { cause: error });
     }
@@ -138,7 +143,7 @@ function readAssemblyFile(absolutePath: string): string {
  * ```
  */
 export function expandCloudAssembly(params: ExpandCloudAssemblyParams): CloudAssemblyMachine[] | null {
-    const { directory, resource } = params;
+    const { directory, onRead, resource } = params;
     const root = resolve(directory);
     const display = (absolutePath: string): string => {
         const inside = relative(root, absolutePath);
@@ -169,7 +174,7 @@ export function expandCloudAssembly(params: ExpandCloudAssemblyParams): CloudAss
         const manifestPath = join(assemblyDirectory, MANIFEST_FILE);
         let text: string;
         try {
-            text = readAssemblyFile(manifestPath);
+            text = readAssemblyFile(manifestPath, onRead);
         } catch (error) {
             if (topLevel && isMissing(error)) {
                 return false;
@@ -193,7 +198,7 @@ export function expandCloudAssembly(params: ExpandCloudAssemblyParams): CloudAss
             const assetsPath = join(dirname(templatePath), assetsName);
             let assets: string;
             try {
-                assets = readAssemblyFile(assetsPath);
+                assets = readAssemblyFile(assetsPath, onRead);
             } catch (error) {
                 // A legacy or custom synthesizer writes no asset manifest: no nested stacks to find.
                 if (isMissing(error)) {
@@ -220,7 +225,7 @@ export function expandCloudAssembly(params: ExpandCloudAssemblyParams): CloudAss
 
     const groups: FoundMachine[][] = templates.map(({ absolutePath, stackName }) => {
         const templatePath = display(absolutePath);
-        const template = stripBom(readAssemblyFile(absolutePath));
+        const template = stripBom(readAssemblyFile(absolutePath, onRead));
         let candidates;
         try {
             candidates = listStateMachines({ template });
